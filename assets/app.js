@@ -168,17 +168,32 @@
     }
   }
 
-  /* 同源后端自动探测：部署带代理的版本时，打开即用，不需要任何配置 */
+  /* 自动找后端：先看同源（Node 部署），再回落到公共后端（GitHub Pages 静态版） */
+  const SHARE = '?sharecode=YTB5SJJERA';
+  const REMOTE = 'https://hangyi-flightguard.app.workbuddy.host';
+
   async function autoDetect() {
     try {
       const r = await fetch('api/health', { cache: 'no-store' });
-      if (!r.ok) return false;
-      const j = await r.json();
-      if (!j || j.ok === false) return false;
-      cfg = { provider: 'proxy', proxy: 'api/chat', model: j.model || 'flightguard', key: '', base: '' };
-      saveCfg();
-      return true;
-    } catch (e) { return false; }
+      if (r.ok) {
+        const j = await r.json();
+        if (j && j.ok !== false) {
+          cfg = { provider: 'proxy', proxy: 'api/chat', model: j.model || 'flightguard', key: '', base: '' };
+          saveCfg(); return true;
+        }
+      }
+    } catch (e) { /* 静态托管下没有同源后端 */ }
+    try {
+      const r = await fetch(REMOTE + '/api/health' + SHARE, { cache: 'no-store' });
+      if (r.ok) {
+        const j = await r.json();
+        if (j && j.ok) {
+          cfg = { provider: 'proxy', proxy: REMOTE + '/api/chat' + SHARE, model: j.model || 'flightguard', key: '', base: '' };
+          saveCfg(); return true;
+        }
+      }
+    } catch (e) { /* 公共后端也不可达，退回自带 Key 模式 */ }
+    return false;
   }
 
   /* ---------------- 条文库 ---------------- */
