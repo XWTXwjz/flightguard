@@ -196,6 +196,54 @@
     return false;
   }
 
+  /* ---------------- 航班库 ---------------- */
+  let FLIGHTS = null;
+
+  async function loadFlights() {
+    if (FLIGHTS) return FLIGHTS;
+    try {
+      const r = await fetch('data/flights.json', { cache: 'force-cache' });
+      FLIGHTS = r.ok ? await r.json() : { items: [] };
+    } catch (e) { FLIGHTS = { items: [] }; }
+    return FLIGHTS;
+  }
+
+  function pickFlight(q) {
+    if (!FLIGHTS || !FLIGHTS.items) return null;
+    const m = String(q).toUpperCase().match(/(?:^|[^A-Z0-9])([A-Z0-9]{2})\s?(\d{3,4})(?![0-9])/);
+    if (!m) return null;
+    const no = m[1] + m[2];
+    const dm = String(q).match(/(20\d{2})\s*[-/年.]\s*(\d{1,2})\s*[-/月.]\s*(\d{1,2})/);
+    const date = dm ? dm[1] + '-' + String(dm[2]).padStart(2, '0') + '-' + String(dm[3]).padStart(2, '0') : null;
+    let hits = FLIGHTS.items.filter(f => f.n === no);
+    if (date) {
+      const exact = hits.filter(f => f.d === date);
+      if (exact.length) hits = exact;
+    }
+    return hits[0] || null;
+  }
+
+  function factText(f) {
+    return '【航班事实卡】（来自承运人记录，以此为准）\n' +
+      '航班 ' + f.n + '｜' + f.d + '｜' + f.f + '(' + f.fc + ') → ' + f.t + '(' + f.tc + ')｜机型 ' + f.ac + '\n' +
+      '计划 ' + f.dep + '-' + f.arr + '｜实际 ' + f.adep + '-' + f.aarr + '｜状态 ' + f.st + '｜延误 ' + f.dl + ' 分钟\n' +
+      '原因（承运人口径）：' + (f.r || '未提供') + '｜归类：' + f.c + '｜场景：' + f.sc;
+  }
+
+  function factBlock(f) {
+    const d = document.createElement('div');
+    d.className = 'factcard fade';
+    const delay = Number(f.dl) > 0 ? ' · 延误 ' + f.dl + ' 分钟' : '';
+    d.innerHTML =
+      '<div class="fc-hd"><span class="fc-tag">航班事实卡</span><span class="fc-no">' + esc(f.n) + '</span>' +
+      '<span class="fc-date">' + esc(f.d) + '</span></div>' +
+      '<div class="fc-route">' + esc(f.f) + ' <i>' + esc(f.fc) + '</i> → ' + esc(f.t) + ' <i>' + esc(f.tc) + '</i></div>' +
+      '<div class="fc-time">计划 ' + esc(f.dep) + '–' + esc(f.arr) + '　实际 ' + esc(f.adep) + '–' + esc(f.aarr) + '</div>' +
+      '<div class="fc-status"><b class="' + (f.st === '取消' ? 'bad' : f.st === '正常' ? 'ok' : 'warn') + '">' +
+      esc(f.st) + delay + '</b>' + (f.r ? '　' + esc(f.r) : '') + '</div>';
+    return d;
+  }
+
   /* ---------------- 条文库 ---------------- */
   async function loadKB() {
     if (KB) return KB;
@@ -253,8 +301,10 @@
     });
   }
 
-  function buildSystem(hits) {
+  function buildSystem(hits, fact) {
     let s = PROMPT;
+    if (fact) s += '\n\n' + factText(fact) + '\n（以上事实已确认，不要再向旅客询问这些内容。）';
+    else s += '\n\n【航班事实卡】未命中：输入里没有可识别的航班号，或库中无此航班。先说明没查到，再只问航班号与日期。';
     if (hits && hits.length) {
       s += '\n\n# 本地条文库检索结果（可能不完全相关；不相关的要明说，不要硬套）\n';
       let budget = 2200;
@@ -568,7 +618,7 @@
   async function send(text) {
     if (busy) return;
     const f = formVals();
-    const q = (text || f.demand || '').trim();
+    const q = (text || composeQuery(f)).trim();
     if (!text) { const problems = validateForm(f); if (problems) return; }
     if (!ready(cfg)) {
       fillCfgForm();
@@ -586,12 +636,22 @@
     if (f.flight) tags.push('航班 ' + f.flight);
     if (f.date) tags.push('日期 ' + f.date);
     if (f.cabin) tags.push(f.cabin);
-    addUser(q, tags);
+    addUser(text || f.demand, tags);
 
     if (!cur) newSession(q);
     cur.messages.push({ role: 'user', content: q });
 
     const th = addThink();
+    step(th, '查航班库…');
+    await loadFlights();
+    const fact = pickFlight(q);
+    if (fact) {
+      step(th, '命中 <b>' + fact.n + ' ' + fact.d + '</b> · ' + fact.st +
+        (Number(fact.dl) > 0 ? ' ' + fact.dl + ' 分钟' : ''));
+      msgs.insertBefore(factBlock(fact), th.nextSibling);
+    } else {
+      step(th, '未命中航班库 · 按旅客自述处理');
+    }
     step(th, '检索本地条文库…');
     let hits = [];
     try { await loadKB(); hits = retrieve(q, 8); } catch (e) { }
@@ -602,7 +662,7 @@
     let raw = '';
     const t0 = Date.now();
     try {
-      const messages = [{ role: 'system', content: buildSystem(hits) }].concat(
+      const messages = [{ role: 'system', content: buildSystem(hits, fact) }].concat(
         cur.messages.slice(-6).map(m => ({ role: m.role, content: m.content })));
       const url = cfg.provider === 'proxy' ? cfg.proxy : (cfg.base || PROVIDERS[cfg.provider].url);
       const headers = { 'Content-Type': 'application/json' };
