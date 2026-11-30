@@ -387,6 +387,11 @@
 
   function renderCites(raw) {
     const box = $('citeBox');
+    box.onclick = e => {
+      const card = e.target.closest('.cite-card');
+      if (!card || !card.querySelector('.cd-bd')) return;
+      card.querySelector('.cd-bd').classList.toggle('expanded');
+    };
     const cites = extractCites(raw || '');
     $('citeCount').textContent = cites.length ? cites.length + ' 条' : '';
     if (!cites.length) {
@@ -441,7 +446,7 @@
 
   function scopeBlock() {
     if (!KB || !KB.docs) return '';
-    const docs = KB.docs.slice(0, 6).map(d =>
+    const docs = KB.docs.slice(0, 8).map(d =>
       '<span>' + esc(d.short) + '<i>' + d.n + ' 条</i></span>').join('');
     return '<div class="ce-scope"><div class="cs-t">本次可核验范围 · 共 ' +
       KB.items.length + ' 条</div><div class="cs-l">' + docs + '</div></div>';
@@ -660,10 +665,19 @@
     const kw = ($('navFilter').value || '').trim();
     const list = sessions.filter(s => !kw || s.title.includes(kw));
     if (!list.length) { box.innerHTML = '<div class="nav-empty">' + (kw ? '没找到相关对话' : '还没有对话') + '</div>'; return; }
-    box.innerHTML = list.map((s, i) =>
-      '<div class="nav-item' + (cur && s.id === cur.id ? ' active' : '') + '" data-id="' + s.id + '">' +
-      '<span class="idx">' + pad(i + 1) + '</span><span class="t">' + esc(s.title) + '</span>' +
-      '<button class="del" title="删除">✕</button></div>').join('');
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    let lastGroup = '';
+    box.innerHTML = list.map((s, i) => {
+      const d = new Date(s.ts || 0);
+      const g = d >= today ? '今天' : (d >= new Date(today.getTime() - 6 * 864e5) ? '最近 7 天' : '更早');
+      const head = g !== lastGroup ? '<div class="nav-label">' + g + '</div>' : '';
+      lastGroup = g;
+      const hh = pad(d.getHours()) + ':' + pad(d.getMinutes());
+      return head + '<div class="nav-item' + (cur && s.id === cur.id ? ' active' : '') + '" data-id="' + s.id + '">' +
+        '<span class="t">' + esc(s.title) + '</span>' +
+        '<span class="nt">' + (isNaN(d.getTime()) ? '' : hh) + '</span>' +
+        '<button class="del" title="删除">✕</button></div>';
+    }).join('');
     box.querySelectorAll('.nav-item').forEach(el => {
       el.onclick = e => {
         if (e.target.classList.contains('del')) {
@@ -795,6 +809,66 @@
       '<div class="calc-note">参考区间来自公开报道与常见承运人费率整理，不是法定上限；最终以客票适用运价规则为准。要精确判定，把票面价、舱位、退票时间发给我。</div>';
   }
 
+  /* ---------------- 投诉材料 ---------------- */
+  function buildComplaint() {
+    const f = formVals();
+    const last = cur && [...cur.messages].reverse().find(m => m.role === 'assistant');
+    const cites = last ? extractCites(last.content) : [];
+    const ts = new Date();
+    const pad2 = n => String(n).padStart(2, '0');
+    const today = ts.getFullYear() + '-' + pad2(ts.getMonth() + 1) + '-' + pad2(ts.getDate());
+
+    const flightLine = [f.flight || '（待填）', f.date || '（待填）', f.cabin || ''].filter(Boolean).join(' / ');
+    const lastUser = cur && [...cur.messages].reverse().find(m => m.role === 'user');
+    const fromChat = lastUser ? (lastUser.content.match(/【诉求】([\s\S]*)$/) || [, lastUser.content])[1] : '';
+    const demand = (f.demand || '').trim() || fromChat.trim() ||
+      '（请补充事实经过：出了什么问题、航司怎么处理、你的诉求）';
+    const citeLines = cites.length
+      ? cites.map((c, i) => (i + 1) + '. 《' + c.doc + '》' + c.art + '（核验状态：' + c.lv + '）').join('\n')
+      : '（本次未引用具体条文，按类案与行业惯例主张）';
+
+    return [
+      '民用航空消费者投诉材料',
+      '',
+      '一、投诉人信息',
+      '姓名：' + (f.name || '（待填）'),
+      '联系电话：（待填）',
+      '涉及航班：' + flightLine,
+      '座位号：' + (f.seat || '（待填）'),
+      '',
+      '二、投诉对象',
+      '承运人：（请按航班号填写实际承运人全称）',
+      '',
+      '三、事实经过',
+      demand,
+      '',
+      '四、投诉请求',
+      '1. 请依据《公共航空运输旅客服务管理规定》等规定，对本次服务的合规性作出认定；',
+      '2. 请责令承运人就上述事实作出书面说明；',
+      '3. 请依法支持本人的合理赔偿请求（金额以实际票据与实际损失为准）。',
+      '',
+      '五、依据',
+      citeLines,
+      '',
+      '六、附件清单',
+      '1. 客票/订单截图；2. 航班延误或取消证明；3. 现场照片与沟通记录；4. 相关费用票据。',
+      '',
+      '投诉人（签名）：____________',
+      '日期：' + today,
+      '',
+      '—— 本材料由航驿 FlightGuard 辅助整理，条文与金额请核对后再提交。',
+    ].join('\n');
+  }
+
+  function openComplaint() {
+    const hasChat = cur && cur.messages.some(m => m.role === 'assistant');
+    if (!hasChat) { toast('先说清情况并拿到一次裁决，再来生成投诉材料'); return; }
+    const f = formVals();
+    if (!f.flight || !f.date) { const p = validateForm(f); if (p) return; }
+    $('cpText').value = buildComplaint();
+    openDrawer('cpDrawer');
+  }
+
   /* ---------------- 导出 / 投诉材料 ---------------- */
   function exportMd() {
     const body = ($('msgs').innerText || '').trim();
@@ -834,6 +908,21 @@
     };
     $('newChat').onclick = () => { if (!busy) { cur = null; welcome(); $('f-demand').focus(); } };
     $('exportBtn').onclick = exportMd;
+    $('complaintBtn').onclick = openComplaint;
+    $('cpClose').onclick = () => closeDrawer('cpDrawer');
+    $('cpMask').onclick = () => closeDrawer('cpDrawer');
+    $('cpCopy').onclick = async () => {
+      try { await navigator.clipboard.writeText($('cpText').value); toast('已复制，去 12326 粘贴'); }
+      catch (e) { $('cpText').select(); document.execCommand('copy'); toast('已复制'); }
+    };
+    $('cpDownload').onclick = () => {
+      const blob = new Blob([$('cpText').value], { type: 'text/plain;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = '12326投诉材料-' + Date.now() + '.txt';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    };
     $('navFilter').addEventListener('input', renderSessions);
 
     $('cfgBtn').onclick = () => { fillCfgForm(); openDrawer('drawer'); };
