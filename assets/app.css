@@ -848,6 +848,8 @@ body{
   .bcard{padding:7px 11px}
   .bcard .nm{margin:1px 0 1px;font-size:12.2px}
   .branch-grid{grid-template-columns:repeat(4,1fr);gap:8px}
+  .bcard .ds{display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden;
+    font-size:10.4px;margin-top:1px}
   .branches .bt{margin-bottom:7px;font-size:10.5px}
   .branches .bt span{display:none}
   .samples{display:none}
@@ -910,4 +912,90 @@ body{
   #modeBadge{display:none}
   .msgs{padding-bottom:240px}
   .panel-right.grow{min-height:140px}
+}
+
+/* ================= 强制结构化输入 + 依据面板 ================= */
+.composer .f-grid{grid-template-columns:repeat(5,1fr);margin-bottom:9px}
+.composer .f-grid .fld label i{color:#E04B3E;font-style:normal}
+.c-req{font-size:10.5px;color:#A6ABBB;letter-spacing:.02em}
+.c-req i{color:#E04B3E;font-style:normal}
+.c-sum.ready{color:#0E7F4E}
+.c-input textarea{min-height:56px}
+.fld .hint{display:none;font-size:10.5px;color:#C0392B;margin-top:2px;line-height:1.4}
+.fld.bad .hint{display:block}
+.fld.bad input,.fld.bad textarea,.fld.bad select{border-color:#E8A29A;background:#FEF7F6}
+
+.cite-empty{border:1px dashed #E2E5F0;background:#fff;border-radius:14px;padding:15px 14px 13px;
+  color:#8A90A2;box-shadow:0 1px 2px rgba(16,24,40,.03)}
+.cite-empty .ce-ic{width:32px;height:32px;border-radius:10px;display:grid;place-items:center;
+  background:linear-gradient(135deg,#EEF1FE,#F7F3FE);border:1px solid #E3E8FB;color:#6C78E8;margin-bottom:10px}
+.cite-empty .ce-ic svg{width:18px;height:18px;stroke-width:1.8}
+.cite-empty b{display:block;font-size:12.5px;font-weight:650;color:#2A2F3D;margin-bottom:4px}
+.cite-empty span{display:block;font-size:11.4px;line-height:1.7;color:#9AA0B4}
+.ce-legend{display:flex;flex-wrap:wrap;align-items:center;gap:4px 9px;margin-top:11px;padding-top:9px;
+  border-top:1px dashed #EDEFF6;font-size:9.5px;color:#AEB3C2;letter-spacing:.02em}
+.ce-legend .dot{width:6px;height:6px;border-radius:2px;display:inline-block;margin-right:3px}
+.dot.d1{background:#4A5CF5}.dot.d2{background:#F0863C}.dot.d3{background:#7B5AF7}.dot.d4{background:#159F9F}
+.cite-hint{font-size:10.5px;color:#A6ABBB;margin:0 0 7px 2px}
+.cite-card.hit{background:#FBFBFE;border-style:dashed}
+.cite-card.hit .badge{border-radius:999px}
+
+#toast{position:fixed;left:50%;bottom:28px;transform:translate(-50%,14px);background:rgba(22,26,40,.95);
+  color:#fff;font-size:12.5px;line-height:1.5;padding:10px 16px;border-radius:12px;opacity:0;
+  pointer-events:none;transition:opacity .22s,transform .22s;z-index:90;max-width:82vw;
+  box-shadow:0 12px 30px -12px rgba(10,16,40,.6)}
+#toast.show{opacity:1;transform:translate(-50%,0)}
+
+@media(max-width:760px){
+  .composer .f-grid{grid-template-columns:1fr 1fr;gap:6px}
+  .composer .f-grid .fld[data-f="cabin"]{grid-column:1/-1}
+  .msgs{padding-bottom:320px}
+  .c-req{display:none}
+}
+
+/* 输入区压缩：字段更紧凑，日期不截断 */
+.composer{padding:11px 14px 9px}
+.composer .c-hd{margin-bottom:7px}
+.composer .f-grid{grid-template-columns:1fr 1.32fr 1fr .9fr .9fr;gap:7px;margin-bottom:7px}
+.composer .f-grid .fld label{font-size:10px}
+.composer .f-grid .fld input,.composer .f-grid .fld select{padding:5px 9px;font-size:12.4px;border-radius:9px}
+.composer .f-grid input[type="date"]{font-size:11.5px;padding:5px 6px}
+.c-input textarea{min-height:50px;max-height:96px;font-size:13.2px;padding:9px 12px}
+.send{width:44px;height:44px;border-radius:13px}
+.c-foot{margin-top:5px}
+
+/* 依据卡片：限高、正文不重复条号 */
+.cite-card .cd-bd{max-height:92px;overflow:auto;position:relative}
+.cite-card .cd-bd::-webkit-scrollbar{width:5px}
+.cite-card .cd-bd::-webkit-scrollbar-thumb{background:#E3E6EF;border-radius:3px}
+
+/* 手机端：只保留必填与常用项，压缩输入区 */
+@media(max-width:760px){
+  .composer{padding:9px 10px 8px;border-radius:16px}
+  .composer .c-hd{margin-bottom:6px}
+  .composer .f-grid{grid-template-columns:1fr 1fr;gap:6px;margin-bottom:6px}
+  .composer .f-grid .fld[data-f="cabin"]{grid-column:auto}
+  .composer .f-grid .fld[data-f="name"]{display:none}
+  .composer .f-grid .fld label{font-size:9.5px}
+  .composer .f-grid .fld input,.composer .f-grid .fld select{padding:5px 8px;font-size:12px}
+  .composer .f-grid input[type="date"]{font-size:11px}
+  .c-input textarea{min-height:46px;max-height:78px;font-size:12.6px;padding:8px 10px;line-height:1.5}
+  .c-input textarea::placeholder{font-size:11.5px}
+  .send{width:42px;height:42px;border-radius:12px}
+  .c-foot{margin-top:4px}
+  .c-foot #liveNote{font-size:9.5px}
+  .c-foot .clearbtn{font-size:9.5px}
+  .msgs{padding-bottom:270px}
+}
+
+/* 依据面板空态：顶部对齐 + 覆盖范围清单填充 */
+#citeBox .cite-empty{margin:0}
+.ce-scope{margin-top:12px;padding-top:10px;border-top:1px dashed #EDEFF6}
+.ce-scope .cs-t{font-size:9.5px;color:#B0B5C4;letter-spacing:.06em;margin-bottom:6px}
+.ce-scope .cs-l{display:grid;grid-template-columns:1fr;gap:2px}
+.ce-scope .cs-l span{font-size:10px;color:#7E8496;display:flex;justify-content:space-between;
+  border-bottom:1px dotted #F1F2F7;padding-bottom:2px;line-height:1.6}
+.ce-scope .cs-l i{font-style:normal;color:#9AA0B4;font-size:9.5px}
+@media(min-width:761px) and (max-height:880px){
+  .bcard .ds{-webkit-line-clamp:2}
 }
