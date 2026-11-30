@@ -389,8 +389,10 @@
     const box = $('citeBox');
     box.onclick = e => {
       const card = e.target.closest('.cite-card');
-      if (!card || !card.querySelector('.cd-bd')) return;
-      card.querySelector('.cd-bd').classList.toggle('expanded');
+      if (!card) return;
+      if (card.dataset.doc && card.dataset.art) { openKbAt(card.dataset.doc, card.dataset.art); return; }
+      const bd = card.querySelector('.cd-bd');
+      if (bd) bd.classList.toggle('expanded');
     };
     const cites = extractCites(raw || '');
     $('citeCount').textContent = cites.length ? cites.length + ' 条' : '';
@@ -407,13 +409,14 @@
           hit = KB.items.find(it => it.d === i && artKey(it.a) === artKey(c.art));
         }
       }
-      return '<div class="cite-card">' +
+      return '<div class="cite-card" data-doc="' + esc(c.doc) + '" data-art="' + esc(c.art) + '">' +
         '<div class="cd-hd"><span class="doc">《' + esc(c.doc) + '》</span><span class="art">' + esc(c.art) + '</span>' +
         (hit ? '<span class="match">库内原文</span>' : '') + '</div>' +
         (hit ? '<div class="cd-bd">' + esc(hit.t.replace(/^第[一二三四五六七八九十百零〇0-9]+条\s*/, '')) + '</div>'
              : '<div class="cd-bd" style="color:#A6ABBB">条文库未收录该条，按模型引用处理，建议到官方渠道核对原文。</div>') +
         '<div class="cite-meta"><span class="badge ' + c.tag + '">' + esc(levelName(c.tag)) + '</span>' +
-        '<span class="badge ' + (c.lv === '可核' ? 'vf-ok' : c.lv === '无来源' ? 'vf-none' : 'vf-wait') + '">核验 ' + esc(c.lv) + '</span></div>' +
+        '<span class="badge ' + (c.lv === '可核' ? 'vf-ok' : c.lv === '无来源' ? 'vf-none' : 'vf-wait') + '">核验 ' + esc(c.lv) + '</span>' +
+        '<span class="cd-more">原文 →</span></div>' +
         '</div>';
     }).join('');
   }
@@ -450,6 +453,46 @@
       '<span>' + esc(d.short) + '<i>' + d.n + ' 条</i></span>').join('');
     return '<div class="ce-scope"><div class="cs-t">本次可核验范围 · 共 ' +
       KB.items.length + ' 条</div><div class="cs-l">' + docs + '</div></div>';
+  }
+
+  function openKbAt(docShort, art) {
+    if (!KB) { toast('条文库还在加载'); return; }
+    const di = KB.docs.findIndex(x =>
+      docShort.includes(x.short) || x.short.includes(docShort) || x.name.includes(docShort));
+    if (di < 0) { toast('条文库未收录《' + docShort + '》'); return; }
+    const list = KB.items.map((it, i) => ({ it, i })).filter(o => o.it.d === di);
+    let pos = list.findIndex(o => artKey(o.it.a) === artKey(art));
+    if (pos < 0) { toast('该条未收录，可看同一部法规的其他条文'); pos = 0; }
+    const from = Math.max(0, pos - 2), to = Math.min(list.length, pos + 3);
+    const d = KB.docs[di];
+    $('kbSearch').value = '';
+    $('kbList').innerHTML = '<div class="kb-locate">定位：' + esc(d.name) + ' ' + esc(art) +
+      ' ｜ 同法规共 ' + d.n + ' 条</div>' +
+      list.slice(from, to).map(({ it }) => {
+        const hit = artKey(it.a) === artKey(art);
+        return '<div class="kb-item' + (hit ? ' hit' : '') + '">' +
+          '<div class="kb-hd"><span>《' + esc(d.short) + '》' + esc(it.a) + '</span>' +
+          '<span class="badge ' + lvTag(d.level) + '">' + esc(d.level) + '</span></div>' +
+          '<div class="kb-tx">' + esc(it.t.replace(/^第[一二三四五六七八九十百零〇0-9]+条\s*/, '')) + '</div></div>';
+      }).join('');
+    openDrawer('kbDrawer');
+  }
+
+  /* 把回答里自己承认的不确定项拎出来 */
+  const RISK_RE = /存疑|缺失|矛盾|待核|无来源|无法认定|证据不足|不支持|不确定|难以支持/;
+
+  function appendRisk(a, raw) {
+    const lines = (raw || '').split('\n')
+      .map(l => l.replace(/^[#\-*\s]+/, '').trim())
+      .filter(l => l.length > 8 && RISK_RE.test(l));
+    const uniq = [...new Set(lines)].slice(0, 6);
+    if (!uniq.length) return;
+    const box = document.createElement('div');
+    box.className = 'riskbox';
+    box.innerHTML = '<button type="button" class="rb-hd">本案 ' + uniq.length + ' 处不确定 <span class="rb-chev">▾</span></button>' +
+      '<div class="rb-bd">' + uniq.map(l => '<p>' + mdInline(l.length > 140 ? l.slice(0, 140) + '…' : l) + '</p>').join('') + '</div>';
+    box.querySelector('.rb-hd').onclick = () => box.classList.toggle('open');
+    a.appendChild(box);
   }
 
   function levelName(tag) {
@@ -601,6 +644,7 @@
       const dur = ((Date.now() - t0) / 1000).toFixed(1);
       step(th, '完成 · ' + raw.length + ' 字 · ' + dur + ' s', 'ok');
       renderCites(raw);
+      appendRisk(a, raw);
       a.appendChild(metaBlock(Number(dur)));
       a.appendChild(followChips());
       cur.messages.push({ role: 'assistant', content: raw });
@@ -698,6 +742,7 @@
       else {
         const a = addAnswer();
         renderStream(a, m.content);
+        appendRisk(a, m.content);
         a.appendChild(metaBlock(0));
       }
     });
