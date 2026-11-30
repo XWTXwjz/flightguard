@@ -999,3 +999,24 @@ body{
 @media(min-width:761px) and (max-height:880px){
   .bcard .ds{-webkit-line-clamp:2}
 }
+
+/* 依据卡片展开 / 会话时间 / 投诉材料 */
+.cite-card{cursor:pointer}
+.cite-card .cd-bd.expanded{max-height:none;overflow:visible}
+.cite-card .cd-bd.expanded::after{content:"";display:block}
+.nav-item{position:relative}
+.nav-item .nt{flex:none;font-size:9.5px;color:#B0B5C4;font-family:var(--sans);margin-left:2px;margin-right:2px}
+.nav-item .del{position:absolute;right:6px;top:50%;transform:translateY(-50%)}
+.nav-item:hover .nt{display:none}
+.nav-scroll .nav-label{font-size:9.5px;letter-spacing:.1em;color:#B7BCC9;padding:10px 8px 5px}
+.cp-text{width:100%;min-height:420px;max-height:56vh;border:1px solid #E7E9F2;border-radius:12px;
+  background:#FCFCFE;font-family:var(--mono);font-size:11.6px;line-height:1.8;padding:14px 15px;
+  outline:none;resize:vertical;color:#333846;white-space:pre-wrap}
+.cp-text:focus{border-color:rgba(74,92,245,.45);box-shadow:0 0 0 3px rgba(74,92,245,.09);background:#fff}
+@media(max-width:760px){
+  .cp-text{min-height:300px;max-height:46vh;font-size:11px}
+  #complaintBtn{display:none}
+  .nav-item .nt{display:none}
+}
+.mid-hd .hbtn{font-size:11px;padding:4px 10px}
+.mid-hd #complaintBtn{margin-left:2px}
