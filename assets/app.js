@@ -179,7 +179,7 @@
         const j = await r.json();
         if (j && j.ok !== false) {
           cfg = { provider: 'proxy', proxy: 'api/chat', model: j.model || 'flightguard', key: '', base: '' };
-          saveCfg(); return true;
+          saveCfg(); closeDrawer('drawer'); return true;
         }
       }
     } catch (e) { /* 静态托管下没有同源后端 */ }
@@ -189,7 +189,7 @@
         const j = await r.json();
         if (j && j.ok) {
           cfg = { provider: 'proxy', proxy: REMOTE + '/api/chat' + SHARE, model: j.model || 'flightguard', key: '', base: '' };
-          saveCfg(); return true;
+          saveCfg(); closeDrawer('drawer'); return true;
         }
       }
     } catch (e) { /* 公共后端也不可达，退回自带 Key 模式 */ }
@@ -830,8 +830,8 @@
     try {
       PROMPT = await (await fetch('data/prompt.md')).text();
     } catch (e) { PROMPT = '你是航驿 FlightGuard 裁决庭，负责不正常航班处置纠纷的事实认定与裁决。'; }
-    try { await loadKB(); } catch (e) { }
     if (!ready(cfg)) await autoDetect();
+    try { await loadKB(); } catch (e) { }
     welcome();
     paintCfg();
     if (!ready(cfg)) {
