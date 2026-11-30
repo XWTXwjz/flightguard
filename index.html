@@ -50,27 +50,25 @@
 
     <div class="composer" id="composer">
       <div class="c-hd">
-        <span class="t">说说你的航班遭遇</span>
-        <button class="c-tog" id="formToggle" type="button" aria-expanded="false">结构化信息 <span class="chev">▼</span></button>
-        <span class="c-sum" id="cSummary">补上航班号与日期，结论更准</span>
+        <span class="t">航班信息</span>
+        <span class="c-req">带 <i>*</i> 必填，缺一项不出裁决</span>
+        <span class="c-sum" id="cSummary">尚未填写</span>
       </div>
-      <div class="f-wrap" id="fWrap">
-        <div class="f-grid">
-          <div class="fld" data-f="flight"><label>航班号</label><input id="f-flight" placeholder="如 CA1234"></div>
-          <div class="fld" data-f="date"><label>出行日期</label><input id="f-date" type="date"></div>
-          <div class="fld" data-f="name"><label>旅客姓名</label><input id="f-name" placeholder="选填"></div>
-          <div class="fld" data-f="seat"><label>座位号</label><input id="f-seat" placeholder="如 32K"></div>
-          <div class="fld" data-f="cabin"><label>舱位</label>
-            <select id="f-cabin"><option value="">选填</option><option>经济舱</option><option>超级经济舱</option><option>公务舱</option><option>头等舱</option></select>
-          </div>
+      <div class="f-grid">
+        <div class="fld" data-f="flight"><label>航班号 <i>*</i></label><input id="f-flight" placeholder="如 CA1234" autocomplete="off" spellcheck="false"><div class="hint">格式不对，应形如 CA1234 / 3U8888</div></div>
+        <div class="fld" data-f="date"><label>出行日期 <i>*</i></label><input id="f-date" type="date"><div class="hint">请选择出行日期</div></div>
+        <div class="fld" data-f="cabin"><label>舱位</label>
+          <select id="f-cabin"><option value="">未指定</option><option>经济舱</option><option>超级经济舱</option><option>公务舱</option><option>头等舱</option></select>
         </div>
+        <div class="fld" data-f="seat"><label>座位号</label><input id="f-seat" placeholder="如 32K" autocomplete="off"></div>
+        <div class="fld" data-f="name"><label>旅客姓名</label><input id="f-name" placeholder="选填" autocomplete="off"></div>
       </div>
       <div class="c-actions">
         <div class="c-input">
           <div class="fld" data-f="demand">
-            <label>你遇到了什么</label>
-            <textarea id="f-demand" rows="1" placeholder="例：航班取消只退票，也没安排住宿"></textarea>
-            <div class="hint">说说发生了什么，以及你想要的</div>
+            <label>发生了什么 <i>*</i></label>
+            <textarea id="f-demand" rows="2" placeholder="写清：出了什么问题、航司怎么处理、你想要什么"></textarea>
+            <div class="hint">至少写清发生了什么和你的诉求（8 个字以上）</div>
           </div>
         </div>
         <button class="send" id="sendBtn" type="button" title="发送" aria-label="发送">
@@ -83,7 +81,6 @@
         <span id="liveNote">未连接模型 · 点右上角「连接模型」</span>
         <button class="clearbtn" id="clearBtn">清空输入</button>
       </div>
-      <div class="samples" id="samples"><span class="samples-lbl">常见情形</span></div>
     </div>
   </main>
 
@@ -110,7 +107,7 @@
     </div>
     <div class="panel-right grow">
       <div class="side-hd">依据条文 <span id="citeCount" class="mono" style="font-size:10px;color:#A6ABBB"></span></div>
-      <div class="r-scroll" id="citeBox"><div class="cite-empty"><b>还没有可核验的依据</b>提问后，这里列出本次回答引用的条文与核验状态。</div></div>
+      <div class="r-scroll" id="citeBox"><div class="cite-empty"><div class="ce-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.2A2.2 2.2 0 0 1 6.2 3H20v14.5H6.2A2.2 2.2 0 0 0 4 19.7V5.2z"/><path d="M4 19.7A2.2 2.2 0 0 0 6.2 21.9H20v-4.4"/><path d="M8.5 7.5h7M8.5 11h4.5"/></svg></div><b>还没有可核验的依据</b><span>提问后，这里列出回答引用的条文、层级与核验状态。</span><div class="ce-legend"><i class="dot d1"></i>法律<i class="dot d2"></i>法规规章<i class="dot d3"></i>司法解释<i class="dot d4"></i>国际条约</div></div></div>
     </div>
     <div class="panel-right">
       <div class="board">
