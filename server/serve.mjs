@@ -83,6 +83,7 @@ async function serveStatic(req, res, pathname) {
 }
 
 async function handleChat(req, res) {
+  const origin = req.headers.origin || '';
   const ip = req.socket.remoteAddress || 'x';
   if (rateLimited(ip)) {
     res.writeHead(429, { 'Content-Type': 'application/json; charset=utf-8' });
