@@ -42,7 +42,8 @@
     <div class="mid-hd">
       <span class="t">对话</span>
       <span class="h" id="midHint">回车发送 · Shift+回车换行</span>
-      <button class="hbtn" id="exportBtn" type="button" style="margin-left:auto">导出</button>
+      <button class="hbtn" id="exportBtn" type="button" style="margin-left:auto">导出对话</button>
+      <button class="hbtn" id="complaintBtn" type="button">投诉材料</button>
       <button class="hbtn" id="clearBtn2" type="button">清空</button>
     </div>
 
@@ -144,6 +145,24 @@
     <button class="calc-btn" id="cfgSave" type="button">保存并测试</button>
     <div id="cfgOut" class="cfg-out"></div>
     <p class="dw-note">没有 Key？<a href="https://platform.deepseek.com/api_keys" target="_blank" rel="noopener">DeepSeek 控制台</a>创建一个，几块钱能用很久。本站不代收、不转存。</p>
+  </div>
+</aside>
+
+<!-- 投诉材料 -->
+<div class="drawer-mask" id="cpMask"></div>
+<aside class="drawer drawer-wide" id="cpDrawer" aria-hidden="true">
+  <div class="dw-hd">
+    <span>12326 投诉材料</span>
+    <button class="copybtn" id="cpClose" type="button">关闭</button>
+  </div>
+  <div class="dw-bd">
+    <p class="dw-tip">按民航局投诉受理口径整理，可直接粘贴到 12326 网站或 App。提交前请核对航班号、日期与联系方式。</p>
+    <textarea id="cpText" class="cp-text" spellcheck="false"></textarea>
+    <div style="display:flex;gap:8px">
+      <button class="calc-btn" id="cpCopy" type="button" style="flex:1">复制全文</button>
+      <button class="calc-btn" id="cpDownload" type="button" style="flex:1">下载 .txt</button>
+    </div>
+    <p class="dw-note">材料只在本机生成，不会上传。依据条号建议自行核对原文后再提交。</p>
   </div>
 </aside>
 
