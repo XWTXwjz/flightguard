@@ -12,7 +12,7 @@ await new Promise(r => ws0.addEventListener('open', r));
 let id0 = 0; const p0 = new Map();
 ws0.addEventListener('message', e => { const m = JSON.parse(e.data); if (m.id && p0.has(m.id)) { p0.get(m.id)(m); p0.delete(m.id); } });
 const send0 = (method, params = {}) => new Promise(res => { const i = ++id0; p0.set(i, res); ws0.send(JSON.stringify({ id: i, method, params })); });
-const t = await send0('Target.createTarget', { url: URL });
+const t = await send0('Target.createTarget', { url: 'about:blank' });
 const targetId = t.result.targetId;
 
 let page = null;
@@ -43,6 +43,7 @@ await send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceSc
 await send('Page.enable');
 await send('Network.enable');
 await send('Network.setCacheDisabled', { cacheDisabled: true });
+await send('Page.navigate', { url: URL });
 await new Promise(r => setTimeout(r, 3200));
 if (ACT) { const v = await ev('window.__act=' + JSON.stringify(ACT) + '; (0,eval)(window.__act)'); console.log('actresult:', v); await new Promise(r => setTimeout(r, WAIT)); }
 
