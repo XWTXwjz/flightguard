@@ -1,0 +1,11 @@
+{
+  "name": "flightguard",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "航驿 FlightGuard · 不正常航班处置裁决：静态页 + 单端口模型代理",
+  "scripts": {
+    "start": "node server/serve.mjs"
+  },
+  "engines": { "node": ">=18" }
+}
