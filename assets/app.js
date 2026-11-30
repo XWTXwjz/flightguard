@@ -343,6 +343,27 @@
     ['承运人总条件', 'lv-carrier'], ['司法案例', 'lv-rule'], ['司法解释', 'lv-rule'], ['国际条约', 'lv-conv'],
   ];
 
+  const CN_NUM = { 零: 0, 〇: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 };
+  const CN_UNIT = { 十: 10, 百: 100, 千: 1000 };
+
+  function cn2num(str) {
+    let total = 0, cur = 0;
+    for (const ch of str) {
+      if (CN_NUM[ch] !== undefined) cur = CN_NUM[ch];
+      else if (CN_UNIT[ch]) { total += (cur || 1) * CN_UNIT[ch]; cur = 0; }
+    }
+    return total + cur;
+  }
+
+  // 条号归一化：「第四百九十七条」与「第497条」视为同一条
+  function artKey(a) {
+    const m = String(a || '').match(/第\s*([零〇一二三四五六七八九十百千0-9]+)\s*条/);
+    if (!m) return String(a || '').replace(/\s+/g, '');
+    const raw = m[1];
+    const n = /^\d+$/.test(raw) ? Number(raw) : cn2num(raw);
+    return '第' + n + '条';
+  }
+
   function extractCites(raw) {
     const found = new Map();
     const re = /《([^》]{2,40})》\s*(第[一二三四五六七八九十百零〇0-9]{1,8}条(?:\s*第[一二三四五六七八九十0-9]{1,3}款)?)/g;
@@ -369,7 +390,7 @@
     const cites = extractCites(raw || '');
     $('citeCount').textContent = cites.length ? cites.length + ' 条' : '';
     if (!cites.length) {
-      box.innerHTML = '<div class="cite-empty"><b>本案没有直接条文</b>回答里没有给出条号，按类案与行业惯例推演，结论已标注依据强度。</div>';
+      box.innerHTML = emptyCite('本案没有直接条文', '回答里没有给出条号，按类案与行业惯例推演，结论已标注依据强度。');
       return;
     }
     box.innerHTML = cites.map(c => {
@@ -378,18 +399,52 @@
         const d = KB.docs.find(x => c.doc.includes(x.short) || x.name.includes(c.doc) || c.doc.includes(x.name.slice(0, 6)));
         if (d) {
           const i = KB.docs.indexOf(d);
-          hit = KB.items.find(it => it.d === i && it.a === c.art);
+          hit = KB.items.find(it => it.d === i && artKey(it.a) === artKey(c.art));
         }
       }
       return '<div class="cite-card">' +
         '<div class="cd-hd"><span class="doc">《' + esc(c.doc) + '》</span><span class="art">' + esc(c.art) + '</span>' +
         (hit ? '<span class="match">库内原文</span>' : '') + '</div>' +
-        (hit ? '<div class="cd-bd">' + esc(hit.t) + '</div>'
+        (hit ? '<div class="cd-bd">' + esc(hit.t.replace(/^第[一二三四五六七八九十百零〇0-9]+条\s*/, '')) + '</div>'
              : '<div class="cd-bd" style="color:#A6ABBB">条文库未收录该条，按模型引用处理，建议到官方渠道核对原文。</div>') +
         '<div class="cite-meta"><span class="badge ' + c.tag + '">' + esc(levelName(c.tag)) + '</span>' +
         '<span class="badge ' + (c.lv === '可核' ? 'vf-ok' : c.lv === '无来源' ? 'vf-none' : 'vf-wait') + '">核验 ' + esc(c.lv) + '</span></div>' +
         '</div>';
     }).join('');
+  }
+
+  function renderHits(hits) {
+    const box = $('citeBox');
+    if (!hits || !hits.length) {
+      box.innerHTML = emptyCite('没有命中相关条文', '本次按"无直接条文"处理，结论会标注推演依据。');
+      $('citeCount').textContent = '';
+      return;
+    }
+    $('citeCount').textContent = hits.length + ' 条待核';
+    box.innerHTML = '<div class="cite-hint">检索命中，等模型引用后再核验</div>' + hits.map(h =>
+      '<div class="cite-card hit">' +
+      '<div class="cd-hd"><span class="doc">《' + esc(h.doc) + '》</span><span class="art">' + esc(h.art) + '</span>' +
+      '<span class="badge lv-none">候选</span></div>' +
+      '<div class="cd-bd">' + esc(h.text.slice(0, 120)) + (h.text.length > 120 ? '…' : '') + '</div>' +
+      '</div>').join('');
+  }
+
+  function emptyCite(title, desc) {
+    return '<div class="cite-empty"><div class="ce-ic">' +
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">' +
+      '<path d="M4 5.2A2.2 2.2 0 0 1 6.2 3H20v14.5H6.2A2.2 2.2 0 0 0 4 19.7V5.2z"/>' +
+      '<path d="M4 19.7A2.2 2.2 0 0 0 6.2 21.9H20v-4.4"/><path d="M8.5 7.5h7M8.5 11h4.5"/></svg></div>' +
+      '<b>' + title + '</b><span>' + desc + '</span>' +
+      '<div class="ce-legend"><i class="dot d1"></i>法律<i class="dot d2"></i>法规规章<i class="dot d3"></i>司法解释<i class="dot d4"></i>国际条约</div>' +
+      scopeBlock() + '</div>';
+  }
+
+  function scopeBlock() {
+    if (!KB || !KB.docs) return '';
+    const docs = KB.docs.slice(0, 6).map(d =>
+      '<span>' + esc(d.short) + '<i>' + d.n + ' 条</i></span>').join('');
+    return '<div class="ce-scope"><div class="cs-t">本次可核验范围 · 共 ' +
+      KB.items.length + ' 条</div><div class="cs-l">' + docs + '</div></div>';
   }
 
   function levelName(tag) {
@@ -414,11 +469,59 @@
     return p.join(' ');
   }
 
+  const FLIGHT_RE = /^[A-Z0-9]{2}\d{1,4}[A-Z]?$/;
+
+  function markField(key, bad, msg) {
+    const fld = document.querySelector('.fld[data-f="' + key + '"]');
+    if (!fld) return;
+    fld.classList.toggle('bad', !!bad);
+    if (bad && msg) {
+      const hint = fld.querySelector('.hint');
+      if (hint) hint.textContent = msg;
+    }
+  }
+
+  function validateForm(f, silent) {
+    const flight = (f.flight || '').toUpperCase().replace(/\s+/g, '');
+    const problems = [];
+    if (!flight) problems.push(['flight', '先填航班号，例如 CA1234']);
+    else if (!FLIGHT_RE.test(flight)) problems.push(['flight', '航班号格式不对，应形如 CA1234 / 3U8888 / MU5101']);
+    if (!f.date) problems.push(['date', '选一下出行日期，日期决定适用哪版规则']);
+    if ((f.demand || '').trim().length < 8) problems.push(['demand', '把发生了什么和你的诉求写清楚，至少 8 个字']);
+
+    ['flight', 'date', 'demand'].forEach(k => markField(k, false));
+    if (!problems.length) return null;
+    if (!silent) {
+      problems.forEach(([k, m]) => markField(k, true, m));
+      const first = document.querySelector('.fld[data-f="' + problems[0][0] + '"]');
+      if (first) {
+        first.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        const inp = first.querySelector('input,textarea');
+        if (inp) inp.focus();
+      }
+      toast(problems[0][1]);
+    }
+    return problems;
+  }
+
+  function toast(msg) {
+    let el = document.getElementById('toast');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'toast';
+      document.body.appendChild(el);
+    }
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(window.__toastT);
+    window.__toastT = setTimeout(() => el.classList.remove('show'), 2600);
+  }
+
   async function send(text) {
     if (busy) return;
     const f = formVals();
     const q = (text || f.demand || '').trim();
-    if (!q) { $('f-demand').focus(); return; }
+    if (!text) { const problems = validateForm(f); if (problems) return; }
     if (!ready(cfg)) {
       fillCfgForm();
       openDrawer('drawer');
@@ -445,6 +548,7 @@
     let hits = [];
     try { await loadKB(); hits = retrieve(q, 8); } catch (e) { }
     step(th, hits.length ? '命中 <b>' + hits.length + '</b> 条候选条文，拼装上下文' : '条文库无高相关条目，按无直接条文处理');
+    renderHits(hits);
 
     const a = addAnswer();
     let raw = '';
@@ -648,7 +752,9 @@
     if (f.flight) bits.push(f.flight);
     if (f.date) bits.push(f.date.slice(5).replace('-', '/'));
     if (f.cabin) bits.push(f.cabin);
-    $('cSummary').textContent = bits.length ? bits.join(' · ') : '补上航班号与日期，结论更准';
+    const ok = f.flight && f.date && (f.demand || '').length >= 8;
+    $('cSummary').textContent = bits.length ? bits.join(' · ') : '尚未填写';
+    $('cSummary').classList.toggle('ready', !!(f.flight && f.date));
   }
 
   /* ---------------- 退改费核验 ---------------- */
@@ -717,12 +823,6 @@
     ['f-flight', 'f-date', 'f-name', 'f-seat', 'f-cabin'].forEach(id => {
       const el = $(id); if (el) { el.addEventListener('input', syncSummary); el.addEventListener('change', syncSummary); }
     });
-    $('formToggle').onclick = () => {
-      const c = $('composer');
-      c.classList.toggle('open');
-      $('formToggle').setAttribute('aria-expanded', c.classList.contains('open') ? 'true' : 'false');
-      syncSummary();
-    };
     $('clearBtn').onclick = () => {
       ['f-flight', 'f-date', 'f-name', 'f-seat', 'f-cabin', 'f-demand'].forEach(id => $(id).value = '');
       resizeTa(); syncSummary();
@@ -776,7 +876,7 @@
 
     // 示例 chips
     const sBox = $('samples');
-    SAMPLES.slice(0, 8).forEach(s => {
+    if (sBox) SAMPLES.slice(0, 8).forEach(s => {
       const b = document.createElement('button');
       b.type = 'button'; b.className = 'samp'; b.textContent = s.k;
       b.onclick = () => {
@@ -832,6 +932,7 @@
     } catch (e) { PROMPT = '你是航驿 FlightGuard 裁决庭，负责不正常航班处置纠纷的事实认定与裁决。'; }
     if (!ready(cfg)) await autoDetect();
     try { await loadKB(); } catch (e) { }
+    $('citeBox').innerHTML = emptyCite('还没有可核验的依据', '提问后，这里列出回答引用的条文、层级与核验状态。');
     welcome();
     paintCfg();
     if (!ready(cfg)) {
@@ -844,6 +945,7 @@
     }
   }
 
-  window.FG = { send, get cfg() { return cfg; }, retrieve: q => retrieve(q, 5), get kb() { return KB; } };
+  window.FG = { send, get cfg() { return cfg; }, retrieve: q => retrieve(q, 5), get kb() { return KB; },
+    validate: () => validateForm(formVals(), true), vals: () => formVals() };
   boot();
 })();
