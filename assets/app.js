@@ -1,0 +1,834 @@
+/* 航驿 FlightGuard · 前端应用
+ * 直连 OpenAI 兼容接口或自建后端，流式渲染裁决意见。
+ * 所有数据（Key、对话）只存在浏览器本地。
+ */
+(() => {
+  'use strict';
+
+  const $ = id => document.getElementById(id);
+  const LS_CFG = 'fg_cfg_v1';
+  const LS_SESS = 'fg_sessions_v1';
+
+  const PROVIDERS = {
+    deepseek: { label: 'DeepSeek', url: 'https://api.deepseek.com/v1/chat/completions', model: 'deepseek-chat' },
+    kimi: { label: 'Kimi', url: 'https://api.moonshot.cn/v1/chat/completions', model: 'moonshot-v1-8k' },
+    dashscope: { label: '通义千问', url: 'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions', model: 'qwen-plus' },
+    proxy: { label: '自建后端', url: '', model: 'flightguard' },
+    custom: { label: '自定义', url: '', model: '' },
+  };
+
+  let cfg = null;
+  let KB = null;              // {docs, items}
+  let PROMPT = '';
+  let sessions = [];
+  let cur = null;             // 当前会话
+  let busy = false;
+
+  /* ---------------- 工具 ---------------- */
+  const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const now = () => new Date().toLocaleTimeString('zh-CN', { hour12: false });
+  const pad = n => String(n).padStart(2, '0');
+
+  function mdInline(s) {
+    let h = esc(s);
+    h = h.replace(/`([^`]+)`/g, '<code>$1</code>');
+    h = h.replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
+    h = h.replace(/《([^》]+)》/g, '<span class="cite">《$1》</span>');
+    return h;
+  }
+
+  function mdBlock(text) {
+    const lines = text.split('\n');
+    const out = [];
+    let list = null;
+    const flush = () => { if (list) { out.push('<ul>' + list.map(li => '<li>' + li + '</li>').join('') + '</ul>'); list = null; } };
+    for (const raw of lines) {
+      const l = raw.trim();
+      if (!l) { flush(); continue; }
+      if (/^##\s+/.test(l)) { flush(); continue; }
+      if (/^[-*•]\s+/.test(l)) {
+        if (!list) list = [];
+        list.push(mdInline(l.replace(/^[-*•]\s+/, '')));
+        continue;
+      }
+      if (/^\d+[.)]\s+/.test(l)) {
+        if (!list) list = [];
+        list.push(mdInline(l.replace(/^\d+[.)]\s+/, '')));
+        continue;
+      }
+      flush();
+      out.push('<p>' + mdInline(l) + '</p>');
+    }
+    flush();
+    return out.join('');
+  }
+
+  /* ---------------- 配置 ---------------- */
+  function loadCfg() {
+    try { cfg = JSON.parse(localStorage.getItem(LS_CFG) || 'null'); } catch (e) { cfg = null; }
+    paintCfg();
+  }
+  function saveCfg() { localStorage.setItem(LS_CFG, JSON.stringify(cfg)); paintCfg(); }
+
+  function paintCfg() {
+    const badge = $('modeBadge');
+    if (!cfg || !ready(cfg)) {
+      badge.className = 'off'; badge.textContent = '未连接';
+      $('liveNote').textContent = '未连接模型 · 点右上角「连接模型」';
+      $('boardNote').textContent = '等待配置模型';
+      const rows = [
+        ['MODEL', '未配置', 'watch'],
+        ['KEY', '本地保存', 'ok'],
+        ['KB', KB ? KB.items.length + ' 条' : '加载中', 'ok'],
+      ];
+      paintBoard(rows);
+      return;
+    }
+    badge.className = 'live';
+    badge.textContent = cfg.provider === 'proxy' ? '已连接' : ((PROVIDERS[cfg.provider] || {}).label || '已连接');
+    $('liveNote').textContent = '已连接 ' + (cfg.model || '') + ' · 数据只在本机';
+    $('boardNote').textContent = '模型 ' + (cfg.model || '') + ' · 条文库 ' + (KB ? KB.items.length : 0) + ' 条';
+    paintBoard([
+      ['MODEL', cfg.model || '—', 'ok'],
+      ['MODE', cfg.provider === 'proxy' ? '后端代理' : '浏览器直连', 'ok'],
+      ['KB', KB ? KB.items.length + ' 条' : '—', 'ok'],
+    ]);
+  }
+
+  function ready(c) {
+    if (!c) return false;
+    if (c.provider === 'proxy') return !!c.proxy;
+    return !!(c.key && (c.base || PROVIDERS[c.provider]?.url));
+  }
+
+  function paintBoard(rows) {
+    $('boardRows').innerHTML = rows.map(([k, v, st]) =>
+      '<div class="b-row"><div class="b-line1"><span class="b-name">' + esc(k) + '</span>' +
+      '<span class="b-st ' + (st || 'ok') + '">' + esc(v) + '</span></div></div>' +
+      '<div class="b-div"></div>').join('');
+    $('clk').textContent = now();
+  }
+
+  /* ---------------- 抽屉 ---------------- */
+  function openDrawer(id) {
+    $(id).classList.add('open');
+    $(id).setAttribute('aria-hidden', 'false');
+    $(id === 'drawer' ? 'drawerMask' : 'kbMask').classList.add('open');
+  }
+  function closeDrawer(id) {
+    $(id).classList.remove('open');
+    $(id).setAttribute('aria-hidden', 'true');
+    $(id === 'drawer' ? 'drawerMask' : 'kbMask').classList.remove('open');
+  }
+
+  function fillCfgForm() {
+    const p = (cfg && cfg.provider) || 'deepseek';
+    $('cfgProvider').value = p;
+    $('cfgKey').value = (cfg && cfg.key) || '';
+    $('cfgBase').value = (cfg && cfg.base) || '';
+    $('cfgModel').value = (cfg && cfg.model) || '';
+    $('cfgProxy').value = (cfg && cfg.proxy) || '';
+    toggleCfgRows();
+  }
+  function toggleCfgRows() {
+    const p = $('cfgProvider').value;
+    $('rowProxy').style.display = p === 'proxy' ? '' : 'none';
+    $('rowKey').style.display = p === 'proxy' ? 'none' : '';
+    const fixed = ['deepseek', 'kimi', 'dashscope'].includes(p);
+    $('rowBase').style.display = p === 'proxy' ? 'none' : '';
+    $('rowModel').style.display = p === 'proxy' ? 'none' : '';
+    $('cfgBase').placeholder = fixed ? (PROVIDERS[p].url + '（默认）') : 'https://.../v1/chat/completions';
+    $('cfgModel').placeholder = fixed ? (PROVIDERS[p].model + '（默认）') : '模型名';
+  }
+
+  async function testConn() {
+    const out = $('cfgOut');
+    out.className = 'cfg-out show';
+    out.textContent = '测试中…';
+    try {
+      const body = { model: cfg.model, messages: [{ role: 'user', content: '回复"ok"两个字符即可' }], stream: false, max_tokens: 8 };
+      const r = await fetch(cfg.proxy || cfg.base, {
+        method: 'POST',
+        headers: cfg.provider === 'proxy' ? { 'Content-Type': 'application/json' } : { 'Content-Type': 'application/json', Authorization: 'Bearer ' + cfg.key },
+        body: JSON.stringify(body),
+      });
+      const txt = await r.text();
+      if (!r.ok) {
+        out.className = 'cfg-out show bad';
+        out.textContent = '失败 ' + r.status + '：' + txt.slice(0, 160);
+        return false;
+      }
+      out.className = 'cfg-out show ok';
+      out.textContent = '连接成功，可以开始提问了。';
+      return true;
+    } catch (e) {
+      out.className = 'cfg-out show bad';
+      out.textContent = '请求没发出去：' + String(e).slice(0, 140) + '（检查网络/Key/接口地址）';
+      return false;
+    }
+  }
+
+  /* 同源后端自动探测：部署带代理的版本时，打开即用，不需要任何配置 */
+  async function autoDetect() {
+    try {
+      const r = await fetch('api/health', { cache: 'no-store' });
+      if (!r.ok) return false;
+      const j = await r.json();
+      if (!j || j.ok === false) return false;
+      cfg = { provider: 'proxy', proxy: 'api/chat', model: j.model || 'flightguard', key: '', base: '' };
+      saveCfg();
+      return true;
+    } catch (e) { return false; }
+  }
+
+  /* ---------------- 条文库 ---------------- */
+  async function loadKB() {
+    if (KB) return KB;
+    const r = await fetch('data/clauses.json');
+    KB = await r.json();
+    $('kbCount').textContent = KB.items.length;
+    paintCfg();
+    return KB;
+  }
+
+  const STOP = new Set('的了是在和与或就都也很还那我你他她它吗呢啊吧把被给对从到为以及等这那个有没不'.split(''));
+
+  function grams(s) {
+    const t = s.replace(/[^\u4e00-\u9fa5a-zA-Z0-9]/g, ' ').trim();
+    const set = new Set();
+    const zh = t.replace(/[a-zA-Z0-9]/g, '');
+    for (let i = 0; i < zh.length - 1; i++) {
+      const g = zh.slice(i, i + 2);
+      if (!STOP.has(g[0]) && !STOP.has(g[1])) set.add(g);
+    }
+    t.split(/\s+/).forEach(w => { if (w.length > 1) set.add(w); });
+    return set;
+  }
+
+  const SCENE_HINT = {
+    '超售': ['超售', '拒载', '自愿', '优先'],
+    '取消': ['取消', '退票', '改签', '通知'],
+    '延误': ['延误', '补偿', '食宿', '等待'],
+    '行李': ['行李', '托运', '赔偿', '限额'],
+    '退票': ['退票', '手续费', '票价', '客票'],
+    '备降': ['备降', '安置', '滞留'],
+    '拒载': ['拒载', '健康', '安全'],
+  };
+
+  function retrieve(q, n = 8) {
+    if (!KB) return [];
+    const g = grams(q);
+    const sceneWords = [];
+    Object.keys(SCENE_HINT).forEach(k => { if (q.includes(k)) sceneWords.push(...SCENE_HINT[k]); });
+    const scored = [];
+    for (let i = 0; i < KB.items.length; i++) {
+      const it = KB.items[i];
+      const t = it.t;
+      let s = 0;
+      g.forEach(x => { if (t.includes(x)) s += 1; });
+      sceneWords.forEach(x => { if (t.includes(x)) s += 0.6; });
+      if (s === 0) continue;
+      s = s / Math.sqrt(t.length / 40 + 1);
+      scored.push([s, i]);
+    }
+    scored.sort((a, b) => b[0] - a[0]);
+    return scored.slice(0, n).map(([, i]) => {
+      const it = KB.items[i], d = KB.docs[it.d];
+      return { doc: d.short, full: d.name, level: d.level, art: it.a, text: it.t };
+    });
+  }
+
+  function buildSystem(hits) {
+    let s = PROMPT;
+    if (hits && hits.length) {
+      s += '\n\n# 本地条文库检索结果（可能不完全相关；不相关的要明说，不要硬套）\n';
+      let budget = 2200;
+      hits.forEach((h, i) => {
+        const line = `[${i + 1}]《${h.full}》${h.art}（${h.level}）：${h.text}\n`;
+        if (budget - line.length < 0) return;
+        budget -= line.length;
+        s += line;
+      });
+    }
+    return s;
+  }
+
+  /* ---------------- 渲染 ---------------- */
+  function addUser(text, tags) {
+    const w = document.createElement('div');
+    w.className = 'bubble-user fade';
+    w.innerHTML = (tags && tags.length ? '<div class="form-tags">' + tags.map(t => '<span class="ftag">' + esc(t) + '</span>').join('') + '</div>' : '') +
+      '<div class="txt">' + esc(text) + '</div>';
+    $('msgs').appendChild(w);
+    scrollBottom();
+  }
+
+  function addThink() {
+    const d = document.createElement('div');
+    d.className = 'think fade';
+    d.innerHTML = '<div class="tk-hd"><span class="spin"></span><span class="t">GENERATING</span></div><div class="tk-steps"></div>';
+    $('msgs').appendChild(d);
+    scrollBottom();
+    return d;
+  }
+
+  function step(th, text, cls) {
+    const s = document.createElement('div');
+    s.className = 'tk-step' + (cls ? ' ' + cls : '');
+    s.innerHTML = '<span class="tm">' + now() + '</span><span class="st">' + text + '</span>';
+    th.querySelector('.tk-steps').appendChild(s);
+    scrollBottom();
+    return s;
+  }
+
+  function addAnswer() {
+    const a = document.createElement('div');
+    a.className = 'answer';
+    a.innerHTML = '<div class="au"><span class="av">驿</span><span class="an">航驿 FlightGuard</span>' +
+      '<span class="at">裁决意见</span><span class="ax">每条结论可回溯</span></div>';
+    $('msgs').appendChild(a);
+    return a;
+  }
+
+  /* 边收边渲染：按 "## " 分段，只重绘最后一段 */
+  function renderStream(a, raw) {
+    const parts = raw.split(/\n(?=##\s)/);
+    const secs = [];
+    let pre = '';
+    parts.forEach(p => {
+      if (/^##\s/.test(p)) {
+        const nl = p.indexOf('\n');
+        const title = (nl < 0 ? p : p.slice(0, nl)).replace(/^##\s+/, '').trim();
+        const body = nl < 0 ? '' : p.slice(nl + 1);
+        secs.push({ title, body });
+      } else {
+        pre += p;
+      }
+    });
+    let host = a.querySelector('.stream-body');
+    if (!host) {
+      host = document.createElement('div');
+      host.className = 'stream-body';
+      a.appendChild(host);
+    }
+    host.innerHTML = (pre.trim() ? '<div class="sec fade"><div class="bd">' + mdBlock(pre) + '</div></div>' : '') +
+      secs.map(s => '<div class="sec fade"><div class="sec-hd"><span class="sec-no">§</span><h3>' + esc(s.title) + '</h3></div>' +
+        '<div class="bd">' + mdBlock(s.body) + '</div></div>').join('');
+    scrollBottom();
+  }
+
+  function scrollBottom() {
+    const m = $('msgs');
+    m.scrollTop = m.scrollHeight;
+  }
+
+  /* ---------------- 依据提取 ---------------- */
+  const LEVEL_MAP = [
+    ['法律', 'lv-law'], ['行政法规', 'lv-reg'], ['部门规章', 'lv-reg'], ['行业标准', 'lv-std'],
+    ['承运人总条件', 'lv-carrier'], ['司法案例', 'lv-rule'], ['司法解释', 'lv-rule'], ['国际条约', 'lv-conv'],
+  ];
+
+  function extractCites(raw) {
+    const found = new Map();
+    const re = /《([^》]{2,40})》\s*(第[一二三四五六七八九十百零〇0-9]{1,8}条(?:\s*第[一二三四五六七八九十0-9]{1,3}款)?)/g;
+    let m;
+    while ((m = re.exec(raw))) {
+      const doc = m[1], art = m[2].replace(/\s+/g, '');
+      const key = doc + art;
+      if (found.has(key)) continue;
+      // 附近 30 字内找层级标记
+      const around = raw.slice(Math.max(0, m.index - 40), m.index + m[0].length + 40);
+      let lv = '待核', tag = 'lv-none';
+      const lm = around.match(/〔([^〕｜|]{2,10})[｜|]([^〕]{1,6})〕/);
+      if (lm) {
+        lv = lm[2].trim();
+        for (const [k, v] of LEVEL_MAP) if (lm[1].includes(k)) { tag = v; break; }
+      }
+      found.set(key, { doc, art, lv, tag });
+    }
+    return [...found.values()].slice(0, 10);
+  }
+
+  function renderCites(raw) {
+    const box = $('citeBox');
+    const cites = extractCites(raw || '');
+    $('citeCount').textContent = cites.length ? cites.length + ' 条' : '';
+    if (!cites.length) {
+      box.innerHTML = '<div class="cite-empty"><b>本案没有直接条文</b>回答里没有给出条号，按类案与行业惯例推演，结论已标注依据强度。</div>';
+      return;
+    }
+    box.innerHTML = cites.map(c => {
+      let hit = null;
+      if (KB) {
+        const d = KB.docs.find(x => c.doc.includes(x.short) || x.name.includes(c.doc) || c.doc.includes(x.name.slice(0, 6)));
+        if (d) {
+          const i = KB.docs.indexOf(d);
+          hit = KB.items.find(it => it.d === i && it.a === c.art);
+        }
+      }
+      return '<div class="cite-card">' +
+        '<div class="cd-hd"><span class="doc">《' + esc(c.doc) + '》</span><span class="art">' + esc(c.art) + '</span>' +
+        (hit ? '<span class="match">库内原文</span>' : '') + '</div>' +
+        (hit ? '<div class="cd-bd">' + esc(hit.t) + '</div>'
+             : '<div class="cd-bd" style="color:#A6ABBB">条文库未收录该条，按模型引用处理，建议到官方渠道核对原文。</div>') +
+        '<div class="cite-meta"><span class="badge ' + c.tag + '">' + esc(levelName(c.tag)) + '</span>' +
+        '<span class="badge ' + (c.lv === '可核' ? 'vf-ok' : c.lv === '无来源' ? 'vf-none' : 'vf-wait') + '">核验 ' + esc(c.lv) + '</span></div>' +
+        '</div>';
+    }).join('');
+  }
+
+  function levelName(tag) {
+    return { 'lv-law': '法律', 'lv-reg': '法规/规章', 'lv-std': '标准', 'lv-carrier': '承运人条款', 'lv-rule': '司法', 'lv-conv': '国际条约', 'lv-none': '未标层级' }[tag] || '未标层级';
+  }
+
+  /* ---------------- 发送 ---------------- */
+  function formVals() {
+    return {
+      flight: $('f-flight').value.trim(), date: $('f-date').value, name: $('f-name').value.trim(),
+      seat: $('f-seat').value.trim(), cabin: $('f-cabin').value, demand: $('f-demand').value.trim(),
+    };
+  }
+  function composeQuery(f) {
+    const p = [];
+    if (f.flight) p.push('【航班号】' + f.flight);
+    if (f.date) p.push('【日期】' + f.date);
+    if (f.name) p.push('【姓名】' + f.name);
+    if (f.seat) p.push('【座位号】' + f.seat);
+    if (f.cabin) p.push('【舱位】' + f.cabin);
+    p.push('【诉求】' + f.demand);
+    return p.join(' ');
+  }
+
+  async function send(text) {
+    if (busy) return;
+    const f = formVals();
+    const q = (text || f.demand || '').trim();
+    if (!q) { $('f-demand').focus(); return; }
+    if (!ready(cfg)) {
+      fillCfgForm();
+      openDrawer('drawer');
+      $('cfgOut').className = 'cfg-out show';
+      $('cfgOut').textContent = '先填 Key 或后端地址，填完就能用。';
+      return;
+    }
+    busy = true;
+    $('sendBtn').disabled = true;
+    $('f-demand').value = '';
+    resizeTa();
+
+    const tags = [];
+    if (f.flight) tags.push('航班 ' + f.flight);
+    if (f.date) tags.push('日期 ' + f.date);
+    if (f.cabin) tags.push(f.cabin);
+    addUser(q, tags);
+
+    if (!cur) newSession(q);
+    cur.messages.push({ role: 'user', content: q });
+
+    const th = addThink();
+    step(th, '检索本地条文库…');
+    let hits = [];
+    try { await loadKB(); hits = retrieve(q, 8); } catch (e) { }
+    step(th, hits.length ? '命中 <b>' + hits.length + '</b> 条候选条文，拼装上下文' : '条文库无高相关条目，按无直接条文处理');
+
+    const a = addAnswer();
+    let raw = '';
+    const t0 = Date.now();
+    try {
+      const messages = [{ role: 'system', content: buildSystem(hits) }].concat(
+        cur.messages.slice(-6).map(m => ({ role: m.role, content: m.content })));
+      const url = cfg.provider === 'proxy' ? cfg.proxy : (cfg.base || PROVIDERS[cfg.provider].url);
+      const headers = { 'Content-Type': 'application/json' };
+      if (cfg.provider !== 'proxy') headers.Authorization = 'Bearer ' + cfg.key;
+      const body = { model: cfg.model || PROVIDERS[cfg.provider]?.model, messages, stream: true, temperature: 0.35 };
+
+      const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body) });
+      if (!res.ok || !res.body) {
+        const err = await res.text().catch(() => '');
+        throw new Error('HTTP ' + res.status + ' ' + err.slice(0, 120));
+      }
+      const reader = res.body.getReader();
+      const dec = new TextDecoder();
+      let buf = '';
+      let first = true;
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        let idx;
+        while ((idx = buf.indexOf('\n')) >= 0) {
+          const line = buf.slice(0, idx).trim();
+          buf = buf.slice(idx + 1);
+          if (!line.startsWith('data:')) continue;
+          const payload = line.slice(5).trim();
+          if (payload === '[DONE]') continue;
+          let j;
+          try { j = JSON.parse(payload); } catch (e) { continue; }
+          const delta = j.choices && j.choices[0] && (j.choices[0].delta || {});
+          const piece = delta.content || '';
+          if (!piece) continue;
+          if (first) { first = false; finishThink(th); step(th, '开始输出…'); }
+          raw += piece;
+          renderStream(a, raw);
+        }
+      }
+      finishThink(th);
+      if (!raw.trim()) throw new Error('模型没有返回内容');
+      const dur = ((Date.now() - t0) / 1000).toFixed(1);
+      step(th, '完成 · ' + raw.length + ' 字 · ' + dur + ' s', 'ok');
+      renderCites(raw);
+      a.appendChild(metaBlock(Number(dur)));
+      a.appendChild(followChips());
+      cur.messages.push({ role: 'assistant', content: raw });
+      cur.ts = Date.now();
+      saveSessions();
+      renderSessions();
+    } catch (e) {
+      finishThink(th);
+      const msg = String(e.message || e).replace(/request\s*id[^,;]*/gi, '').replace(/\s+/g, ' ').slice(0, 110);
+      step(th, '出错了：' + esc(msg), 'err');
+      step(th, '常见原因：Key 无效 / 额度用尽 / 接口地址不对 / 浏览器拦截跨域。点右上角「连接模型」可重新测试。', 'err');
+      if (!raw) a.remove();
+    } finally {
+      busy = false;
+      $('sendBtn').disabled = false;
+      scrollBottom();
+    }
+  }
+
+  function finishThink(th) {
+    const sp = th.querySelector('.spin');
+    if (sp) sp.className = 'spin done';
+  }
+
+  function metaBlock(dur) {
+    const d = document.createElement('div');
+    d.className = 'meta';
+    d.innerHTML = '<b>耗时 ' + dur + ' s</b> · 模型 ' + esc(cfg.model || '') + ' · 输出未做改写 · 仅本地保存';
+    return d;
+  }
+
+  /* ---------------- 追问 ---------------- */
+  function followChips() {
+    if (window.__chips && window.__chips.parentNode) window.__chips.parentNode.removeChild(window.__chips);
+    const w = document.createElement('div');
+    w.className = 'fchips';
+    ['换成航司举证，我该怎么要？', '这部分大概能赔多少？', '下一步我先做什么？'].forEach(t => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'fchip'; b.textContent = t;
+      b.onclick = () => send(t);
+      w.appendChild(b);
+    });
+    window.__chips = w;
+    return w;
+  }
+
+  /* ---------------- 会话 ---------------- */
+  function loadSessions() {
+    try { sessions = JSON.parse(localStorage.getItem(LS_SESS) || '[]'); } catch (e) { sessions = []; }
+  }
+  function saveSessions() {
+    localStorage.setItem(LS_SESS, JSON.stringify(sessions.slice(0, 40)));
+  }
+  function newSession(q) {
+    cur = { id: Date.now(), title: (q || '新对话').slice(0, 22), ts: Date.now(), messages: [] };
+    sessions.unshift(cur);
+    saveSessions();
+    renderSessions();
+  }
+  function renderSessions() {
+    const box = $('sessList');
+    const kw = ($('navFilter').value || '').trim();
+    const list = sessions.filter(s => !kw || s.title.includes(kw));
+    if (!list.length) { box.innerHTML = '<div class="nav-empty">' + (kw ? '没找到相关对话' : '还没有对话') + '</div>'; return; }
+    box.innerHTML = list.map((s, i) =>
+      '<div class="nav-item' + (cur && s.id === cur.id ? ' active' : '') + '" data-id="' + s.id + '">' +
+      '<span class="idx">' + pad(i + 1) + '</span><span class="t">' + esc(s.title) + '</span>' +
+      '<button class="del" title="删除">✕</button></div>').join('');
+    box.querySelectorAll('.nav-item').forEach(el => {
+      el.onclick = e => {
+        if (e.target.classList.contains('del')) {
+          sessions = sessions.filter(s => String(s.id) !== el.dataset.id);
+          if (cur && String(cur.id) === el.dataset.id) { cur = null; welcome(); }
+          saveSessions(); renderSessions(); return;
+        }
+        const s = sessions.find(x => String(x.id) === el.dataset.id);
+        if (s) openSession(s);
+      };
+    });
+  }
+  function openSession(s) {
+    cur = s;
+    $('msgs').innerHTML = '';
+    s.messages.forEach(m => {
+      if (m.role === 'user') addUser(m.content, []);
+      else {
+        const a = addAnswer();
+        renderStream(a, m.content);
+        a.appendChild(metaBlock(0));
+      }
+    });
+    const last = [...s.messages].reverse().find(m => m.role === 'assistant');
+    renderCites(last ? last.content : '');
+    renderSessions();
+    scrollBottom();
+  }
+
+  /* ---------------- 欢迎页 ---------------- */
+  const SAMPLES = [
+    { k: '取消', n: '取消只退票', t: '航班取消，航司只退了票没给任何补偿，也没安排住宿，我要求赔偿并解释原因', f: 'CA1234', d: '2026-11-25' },
+    { k: '超售', n: '超售被拒载', t: '办登机牌时被告知超售上不了飞机，让我等下一班，晚了五个小时才到，只给了200块，这样够吗', f: '3U8888', d: '2026-11-20' },
+    { k: '退改费', n: '退票扣一半', t: '票面1280元，提前9天退票被扣了640元，说是特价票只退一半，这样扣合理吗', f: 'MU5101', d: '2026-12-08' },
+    { k: '行李', n: '箱子摔坏了', t: '托运行李箱轮子摔断了，箱子是刚买的，行李查询处只愿意赔200，我要求按原价赔偿', f: 'CA1234', d: '2026-11-18' },
+    { k: '备降', n: '备降后没人管', t: '备降外地，凌晨才落地，地勤让我自己走只肯赔70，打车花了1200，这合理吗', f: 'CZ3304', d: '2026-11-23' },
+    { k: '机上受伤', n: '机上受伤被否认', t: '起飞后去卫生间出来头晕呕吐，落地诊断脑震荡，航司说全程没颠簸，还说我没告诉乘务员', f: 'MU5101', d: '2026-11-18' },
+    { k: '反向', n: '航司要告我', t: '我让乘务员递水她不给，我说不提供服务以后就不充值会员了，她一着急就跪下了，现在航司要告我', f: '', d: '' },
+    { k: '联程', n: '联程没赶上', t: '买的成都-上海-东京联程票，第一段晚点3小时导致后段没赶上，航司说不是他们责任', f: '', d: '' },
+  ];
+
+  function welcome() {
+    $('msgs').innerHTML =
+      '<div class="branches">' +
+      '<div class="welcome">' +
+      '<div class="wmark"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M21.6 3.4 2.7 10.3l6.1 2.5 2.5 6.1 3-7.2 7.3-8.3z"/><path d="M21.6 3.4 8.8 12.8"/></svg></div>' +
+      '<h1>航班上的糟心事，说给我听就行</h1>' +
+      '<p>说清航班号和发生了什么：先分场景核对事实，再让双方各说一遍，最后核条款、算损失、给能落地的动作。</p>' +
+      '<div class="wchips"><span>条文带层级与核验状态</span><span>没依据就直说没依据</span><span>可导出投诉材料</span></div>' +
+      '</div>' +
+      '<div class="scale">' +
+      '<div class="sc"><b>1106</b><span>条内置法规条文</span></div>' +
+      '<div class="sc"><b>15</b><span>类不正常航班场景</span></div>' +
+      '<div class="sc"><b>0</b><span>数据上传，全在本机</span></div>' +
+      '</div>' +
+      '<div class="scale-src">条文来自民航法、民法典、消保法、旅客服务管理规定、蒙特利尔公约等 12 部，按条切分</div>' +
+      '<div class="bt">选一个常见情形直接开始，或在上方描述你的情况</div>' +
+      '<div class="branch-grid" id="welcomeGrid"></div>' +
+      '</div>';
+    const grid = $('welcomeGrid');
+    SAMPLES.forEach(s => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'bcard';
+      b.innerHTML = '<div class="code">' + esc(s.k) + '</div><div class="nm">' + esc(s.n) + '</div>' +
+        '<div class="ds">' + esc(s.t) + '</div>';
+      b.onclick = () => {
+        $('f-demand').value = s.t;
+        if (s.f) $('f-flight').value = s.f;
+        if (s.d) $('f-date').value = s.d;
+        resizeTa(); syncSummary();
+        $('f-demand').focus();
+      };
+      grid.appendChild(b);
+    });
+  }
+
+  /* ---------------- 表单交互 ---------------- */
+  function resizeTa() {
+    const d = $('f-demand');
+    d.style.height = 'auto';
+    d.style.height = Math.min(d.scrollHeight, 120) + 'px';
+  }
+  function syncSummary() {
+    const f = formVals();
+    const bits = [];
+    if (f.flight) bits.push(f.flight);
+    if (f.date) bits.push(f.date.slice(5).replace('-', '/'));
+    if (f.cabin) bits.push(f.cabin);
+    $('cSummary').textContent = bits.length ? bits.join(' · ') : '补上航班号与日期，结论更准';
+  }
+
+  /* ---------------- 退改费核验 ---------------- */
+  const FEE_REF = {
+    full: [[7, 5, 5], [2, 5, 10], [0.167, 10, 10], [0, 10, 10]],
+    disc: [[7, 5, 10], [2, 10, 20], [0.167, 20, 30], [0, 30, 50]],
+    special: [[7, 10, 20], [2, 20, 30], [0.167, 30, 50], [0, 50, 70]],
+  };
+  function runCalc() {
+    const price = parseFloat($('cPrice').value);
+    const days = parseFloat($('cDays').value);
+    const fee = parseFloat($('cFee').value);
+    const cabin = $('cCabin').value;
+    const out = $('calcOut');
+    out.classList.add('show');
+    if (!(price > 0) || isNaN(days) || days < 0 || isNaN(fee) || fee < 0) {
+      out.innerHTML = '<div class="calc-line" style="color:var(--bad)">请填写票面价、距起飞天数与实际扣费（元）。</div>';
+      return;
+    }
+    if (fee > price) {
+      out.innerHTML = '<div class="calc-line" style="color:var(--bad)">扣费大于票面价，核对是否含税费或改签差价。</div>';
+      return;
+    }
+    const pct = fee / price * 100;
+    const tiers = FEE_REF[cabin];
+    const tier = tiers.find(t => days >= t[0]) || tiers[tiers.length - 1];
+    const lo = tier[1], hi = tier[2];
+    let cls = 'mid', txt = '在常见区间内';
+    if (pct > hi + 0.5) { cls = 'over'; txt = '疑似超额扣费'; }
+    else if (pct < lo - 0.5) { cls = 'ok'; txt = '低于常见区间'; }
+    const band = days >= 7 ? '提前 7 天以上' : (days >= 2 ? '提前 2–7 天' : (days >= 0.167 ? '起飞前 48 小时至 4 小时' : '起飞前 4 小时内'));
+    out.innerHTML =
+      '<div class="calc-big">' + pct.toFixed(1) + '%<small>实际扣费率</small></div>' +
+      '<div class="calc-verdict ' + cls + '">' + txt + ' · 参考区间 ' + lo + '–' + hi + '%</div>' +
+      '<div class="calc-line">时段：<b>' + band + '</b>｜舱位：' + $('cCabin').selectedOptions[0].textContent + '</div>' +
+      '<div class="calc-line">按区间上限，最多可扣 <b>' + Math.round(price * hi / 100) + '</b> 元，实际扣 <b>' + Math.round(fee) + '</b> 元</div>' +
+      (days >= 7 && pct > 5.5 ? '<div class="calc-line" style="color:#8A5A00">公开报道引用的口径为「提前 7 天以上退票最高扣 5%」，本次高于该口径，可要求出示适用运价规则。</div>' : '') +
+      '<div class="calc-note">参考区间来自公开报道与常见承运人费率整理，不是法定上限；最终以客票适用运价规则为准。要精确判定，把票面价、舱位、退票时间发给我。</div>';
+  }
+
+  /* ---------------- 导出 / 投诉材料 ---------------- */
+  function exportMd() {
+    const body = ($('msgs').innerText || '').trim();
+    if (!body) { alert('还没有内容可导出'); return; }
+    const d = new Date();
+    const md = ['# 航驿 FlightGuard · 对话记录', '',
+      '- 导出时间：' + d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()),
+      '- 说明：内容为模型输出原文，未做改写；依据条号建议自行核对。', '', '---', '', body].join('\n');
+    const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = '航驿对话-' + Date.now() + '.md';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+
+  /* ---------------- 绑定 ---------------- */
+  function bind() {
+    $('sendBtn').onclick = () => send();
+    $('f-demand').addEventListener('keydown', e => {
+      if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && window.innerWidth > 760) {
+        e.preventDefault(); send();
+      }
+    });
+    $('f-demand').addEventListener('input', () => { resizeTa(); });
+    ['f-flight', 'f-date', 'f-name', 'f-seat', 'f-cabin'].forEach(id => {
+      const el = $(id); if (el) { el.addEventListener('input', syncSummary); el.addEventListener('change', syncSummary); }
+    });
+    $('formToggle').onclick = () => {
+      const c = $('composer');
+      c.classList.toggle('open');
+      $('formToggle').setAttribute('aria-expanded', c.classList.contains('open') ? 'true' : 'false');
+      syncSummary();
+    };
+    $('clearBtn').onclick = () => {
+      ['f-flight', 'f-date', 'f-name', 'f-seat', 'f-cabin', 'f-demand'].forEach(id => $(id).value = '');
+      resizeTa(); syncSummary();
+    };
+    $('clearBtn2').onclick = () => {
+      if (busy) return;
+      if (!confirm('清空当前对话？（只影响这一条，历史仍在左侧）')) return;
+      cur = null; welcome();
+    };
+    $('newChat').onclick = () => { if (!busy) { cur = null; welcome(); $('f-demand').focus(); } };
+    $('exportBtn').onclick = exportMd;
+    $('navFilter').addEventListener('input', renderSessions);
+
+    $('cfgBtn').onclick = () => { fillCfgForm(); openDrawer('drawer'); };
+    $('dwClose').onclick = () => closeDrawer('drawer');
+    $('drawerMask').onclick = () => closeDrawer('drawer');
+    $('cfgProvider').onchange = toggleCfgRows;
+    $('cfgSave').onclick = async () => {
+      const p = $('cfgProvider').value;
+      const next = {
+        provider: p,
+        key: $('cfgKey').value.trim(),
+        base: $('cfgBase').value.trim() || (PROVIDERS[p]?.url || ''),
+        model: $('cfgModel').value.trim() || (PROVIDERS[p]?.model || ''),
+        proxy: $('cfgProxy').value.trim(),
+      };
+      cfg = next;
+      if (!ready(cfg)) {
+        $('cfgOut').className = 'cfg-out show bad';
+        $('cfgOut').textContent = p === 'proxy' ? '请填后端地址' : '请填 API Key';
+        return;
+      }
+      saveCfg();
+      const ok = await testConn();
+      if (ok) setTimeout(() => closeDrawer('drawer'), 700);
+    };
+
+    $('kbBtn').onclick = async () => {
+      openDrawer('kbDrawer');
+      await loadKB(); renderKB('');
+    };
+    $('kbClose').onclick = () => closeDrawer('kbDrawer');
+    $('kbMask').onclick = () => closeDrawer('kbDrawer');
+    $('kbSearch').addEventListener('input', e => renderKB(e.target.value));
+
+    $('calcToggle').onclick = e => {
+      const on = $('calcBody').classList.toggle('open');
+      e.target.textContent = on ? '收起' : '展开';
+    };
+    $('calcRun').onclick = runCalc;
+
+    // 示例 chips
+    const sBox = $('samples');
+    SAMPLES.slice(0, 8).forEach(s => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'samp'; b.textContent = s.k;
+      b.onclick = () => {
+        $('f-demand').value = s.t;
+        if (s.f) $('f-flight').value = s.f;
+        if (s.d) $('f-date').value = s.d;
+        resizeTa(); syncSummary(); $('f-demand').focus();
+      };
+      sBox.appendChild(b);
+    });
+  }
+
+  function renderKB(kw) {
+    const box = $('kbList');
+    if (!KB) { box.innerHTML = '<div class="cite-empty">条文库加载中…</div>'; return; }
+    const q = (kw || '').trim();
+    let items = [];
+    if (q) {
+      const g = grams(q);
+      KB.items.forEach((it, i) => {
+        if (it.t.includes(q) || [...g].some(x => it.t.includes(x))) items.push({ it, i });
+      });
+      items = items.slice(0, 60);
+    } else {
+      const KEY = ['超售', '退票', '行李', '延误', '格式条款', '赔偿限额', '拒载', '备降'];
+      const seen = new Set();
+      KB.items.forEach((it, i) => {
+        if (items.length >= 40) return;
+        if (KEY.some(k => it.t.includes(k)) && !seen.has(it.d + it.a)) { seen.add(it.d + it.a); items.push({ it, i }); }
+      });
+    }
+    if (!items.length) { box.innerHTML = '<div class="cite-empty">没有匹配的条文，换个关键词试试。</div>'; return; }
+    box.innerHTML = items.map(({ it }) => {
+      const d = KB.docs[it.d];
+      return '<div class="kb-item"><div class="kb-hd"><span>《' + esc(d.short) + '》' + esc(it.a) + '</span>' +
+        '<span class="badge ' + lvTag(d.level) + '">' + esc(d.level) + '</span></div>' +
+        '<div class="kb-tx">' + esc(it.t.replace(/^第[一二三四五六七八九十百零〇0-9]+条\s*/, '')) + '</div></div>';
+    }).join('');
+  }
+  function lvTag(lv) {
+    if (lv.includes('法律')) return 'lv-law';
+    if (lv.includes('行政法规') || lv.includes('规章')) return 'lv-reg';
+    if (lv.includes('条约')) return 'lv-conv';
+    if (lv.includes('司法')) return 'lv-rule';
+    return 'lv-std';
+  }
+
+  /* ---------------- 启动 ---------------- */
+  async function boot() {
+    loadCfg(); loadSessions(); bind(); resizeTa(); syncSummary(); renderSessions();
+    try {
+      PROMPT = await (await fetch('data/prompt.md')).text();
+    } catch (e) { PROMPT = '你是航驿 FlightGuard 裁决庭，负责不正常航班处置纠纷的事实认定与裁决。'; }
+    try { await loadKB(); } catch (e) { }
+    if (!ready(cfg)) await autoDetect();
+    welcome();
+    paintCfg();
+    if (!ready(cfg)) {
+      setTimeout(() => {
+        $('cfgOut').className = 'cfg-out show';
+        $('cfgOut').textContent = '三步：选服务 → 填 Key → 保存并测试。Key 只在你本机。';
+        fillCfgForm();
+        openDrawer('drawer');
+      }, 600);
+    }
+  }
+
+  window.FG = { send, get cfg() { return cfg; }, retrieve: q => retrieve(q, 5), get kb() { return KB; } };
+  boot();
+})();
