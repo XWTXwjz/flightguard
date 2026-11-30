@@ -1039,3 +1039,18 @@ body{
 .rb-bd p::before{content:"";position:absolute;left:0;top:8px;width:4px;height:4px;border-radius:50%;background:#E2B98C}
 .cite-card .cd-more{margin-left:auto;font-size:9.5px;color:#B0B5C4;letter-spacing:.02em}
 .cite-card:hover .cd-more{color:var(--navy)}
+
+/* 航班事实卡 */
+.factcard{border:1px solid #DDE3F5;background:linear-gradient(180deg,#F7F9FF,#FCFDFF);
+  border-radius:14px;padding:11px 14px;margin:8px 0 4px;box-shadow:0 1px 2px rgba(16,24,40,.03)}
+.fc-hd{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.fc-tag{font-size:9.5px;font-weight:700;letter-spacing:.06em;color:#3A4BC8;background:#E9EDFE;
+  border:1px solid #DDE3FC;border-radius:6px;padding:2px 7px}
+.fc-no{font-weight:700;font-size:13px;color:#20242F;letter-spacing:.02em}
+.fc-date{font-size:11px;color:#8A90A2;margin-left:auto;font-family:var(--sans)}
+.fc-route{font-size:12.6px;color:#333846;margin-bottom:3px}
+.fc-route i{font-style:normal;color:#A6ABBB;font-size:9.5px;margin:0 2px}
+.fc-time{font-size:11.5px;color:#6B7288}
+.fc-status{font-size:11.6px;color:#6B7288;margin-top:4px;line-height:1.6}
+.fc-status b{font-weight:650}
+.fc-status b.ok{color:#0E7F4E}.fc-status b.warn{color:#A9660C}.fc-status b.bad{color:#C0392B}
