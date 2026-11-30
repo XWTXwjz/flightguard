@@ -1,0 +1,9 @@
+name = "flightguard-api"
+main = "server/worker.js"
+compatibility_date = "2026-11-01"
+
+[vars]
+LLM_BASE = "https://api.deepseek.com/v1/chat/completions"
+LLM_MODEL = "deepseek-chat"
+RATE_LIMIT = "12"
+# LLM_API_KEY / ACCESS_CODE / ALLOW_ORIGIN 用 wrangler secret put 配置，不要写在这里
