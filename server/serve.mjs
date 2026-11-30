@@ -35,6 +35,21 @@ const MIME = {
   '.ico': 'image/x-icon',
 };
 
+// CORS：只允许自家页面调用，避免别人白嫖额度
+const ALLOW = (process.env.ALLOW_ORIGIN ||
+  'https://xwtxwjz.github.io,http://127.0.0.1:8790,http://127.0.0.1:8788').split(',').map(x => x.trim()).filter(Boolean);
+
+function corsHeaders(origin) {
+  const ok = !origin || ALLOW.includes(origin) || origin.startsWith('http://127.0.0.1') || origin.startsWith('http://localhost');
+  return {
+    'Access-Control-Allow-Origin': ok ? (origin || '*') : ALLOW[0],
+    'Access-Control-Allow-Methods': 'POST, GET, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type, X-Access-Code',
+    'Access-Control-Max-Age': '86400',
+    Vary: 'Origin',
+  };
+}
+
 const hits = new Map();
 
 function rateLimited(ip, limit = 15) {
@@ -104,6 +119,7 @@ async function handleChat(req, res) {
       }),
     });
     res.writeHead(up.status, {
+      ...corsHeaders(origin),
       'Content-Type': up.headers.get('content-type') || 'text/event-stream; charset=utf-8',
       'Cache-Control': 'no-store',
       'X-Accel-Buffering': 'no',
@@ -125,12 +141,13 @@ async function handleChat(req, res) {
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
+  const origin = req.headers.origin || '';
   if (url.pathname === '/api/health') {
-    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.writeHead(200, { ...corsHeaders(origin), 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
     return res.end(JSON.stringify({ ok: true, model: MODEL, hasKey: !!KEY, provider: 'flightguard' }));
   }
   if (url.pathname === '/api/chat') {
-    if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
+    if (req.method === 'OPTIONS') { res.writeHead(204, corsHeaders(origin)); return res.end(); }
     if (req.method !== 'POST') { res.writeHead(405); return res.end('method not allowed'); }
     return handleChat(req, res);
   }
