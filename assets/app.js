@@ -465,7 +465,7 @@
         (hit ? '<div class="cd-bd">' + esc(hit.t.replace(/^第[一二三四五六七八九十百零〇0-9]+条\s*/, '')) + '</div>'
              : '<div class="cd-bd" style="color:#A6ABBB">条文库未收录该条，按模型引用处理，建议到官方渠道核对原文。</div>') +
         '<div class="cite-meta"><span class="badge ' + c.tag + '">' + esc(levelName(c.tag)) + '</span>' +
-        '<span class="badge ' + (c.lv === '可核' ? 'vf-ok' : c.lv === '无来源' ? 'vf-none' : 'vf-wait') + '">核验 ' + esc(c.lv) + '</span>' +
+        '<span class="badge ' + (/可核/.test(c.lv) ? 'vf-ok' : /无来源|未收录/.test(c.lv) ? 'vf-none' : 'vf-wait') + '">核验 ' + esc(c.lv) + '</span>' +
         '<span class="cd-more">原文 →</span></div>' +
         '</div>';
     }).join('');
@@ -543,6 +543,84 @@
       '<div class="rb-bd">' + uniq.map(l => '<p>' + mdInline(l.length > 140 ? l.slice(0, 140) + '…' : l) + '</p>').join('') + '</div>';
     box.querySelector('.rb-hd').onclick = () => box.classList.toggle('open');
     a.appendChild(box);
+  }
+
+  /* ---------------- 证据待办 + 时效 ---------------- */
+  const TODO_HINT = [
+    [/票据|发票|凭证|支出|费用|收据/, '保留原始票据并拍照；电子发票存 PDF，别只留截图'],
+    [/延误证明|取消证明|书面证明|证明/, '向承运人索取《航班延误/取消证明》；12326 投诉时可要求他们提供'],
+    [/PIR|事故记录|行李破损|内物/, '行李事故记录单（PIR）应在到达厅行李查询处当场开具，事后补开难度大'],
+    [/病历|诊断|就医|受伤|伤情/, '保留就诊记录、诊断证明与费用清单，当日就诊比事后补更有力'],
+    [/报警|公安|盗窃/, '机场公安报案回执；离场后补报，证明力明显下降'],
+    [/录音|聊天|沟通|通话|客服/, '保存聊天记录与通话录音（录音前告知对方，避免合法性争议）'],
+    [/登机牌|客票|行程单|订单/, '登机牌、行程单、订单页截图三样一起留存，缺一项都可能被质疑'],
+  ];
+
+  function plain(t) {
+    return String(t).replace(/\*\*/g, '').replace(/`/g, '').replace(/^#+\s*/, '').replace(/\s+/g, ' ').trim();
+  }
+
+  function hintFor(line) {
+    for (const [re, tip] of TODO_HINT) if (re.test(line)) return tip;
+    return '截图或书面材料留存，注意保存原始载体';
+  }
+
+  function evidenceBlock(a, raw, fact) {
+    const lines = (raw || '').split('\n')
+      .map(l => l.replace(/^[#\-*\s>]+/, '').trim())
+      .filter(l => l.length > 10 && /缺失|存疑|待核|矛盾|无来源|证据不足|难以证明|无法认定/.test(l));
+    const uniq = [...new Set(lines)];
+    if (!uniq.length) return null;
+
+    const key = 'fg_todo_' + ((cur && cur.id) || 'tmp');
+    let done = {};
+    try { done = JSON.parse(localStorage.getItem(key) || '{}'); } catch (e) { done = {}; }
+
+    const box = document.createElement('div');
+    box.className = 'todobox';
+    box.innerHTML = '<div class="td-hd"><span>证据待办</span><em>' +
+      uniq.filter((_, i) => !done[i]).length + ' / ' + uniq.length + ' 待办</em></div>' +
+      '<div class="td-bd">' + uniq.map((l, i) =>
+        '<label class="td-item' + (done[i] ? ' done' : '') + '"><input type="checkbox" data-i="' + i + '"' +
+        (done[i] ? ' checked' : '') + '><span class="td-t">' + esc(plain(l).slice(0, 96)) + (plain(l).length > 96 ? '…' : '') + '</span>' +
+        '<i class="td-h">' + esc(hintFor(l)) + '</i></label>').join('') + '</div>';
+
+    box.addEventListener('change', e => {
+      const i = e.target.dataset.i;
+      if (i === undefined) return;
+      done[i] = e.target.checked;
+      localStorage.setItem(key, JSON.stringify(done));
+      e.target.closest('.td-item').classList.toggle('done', e.target.checked);
+      box.querySelector('.td-hd em').textContent = uniq.filter((_, k) => !done[k]).length + ' / ' + uniq.length + ' 待办';
+    });
+    a.appendChild(box);
+
+    const dl = deadlineBlock(fact);
+    if (dl) a.appendChild(dl);
+    return box;
+  }
+
+  function deadlineBlock(fact) {
+    const src = (fact && fact.d) || (formVals().date || '');
+    const m = String(src).match(/(20\d{2})-(\d{2})-(\d{2})/);
+    if (!m) return null;
+    const d0 = new Date(m[1] + '-' + m[2] + '-' + m[3] + 'T00:00:00');
+    if (isNaN(d0.getTime())) return null;
+    const add = (y) => { const d = new Date(d0); d.setFullYear(d.getFullYear() + y); return d; };
+    const fmt = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    const days = d => Math.ceil((d - new Date()) / 864e5);
+    const d12326 = add(1), dLaw = add(3);
+    const n1 = days(d12326), n3 = days(dLaw);
+
+    const el = document.createElement('div');
+    el.className = 'deadline' + (n1 <= 30 ? ' urgent' : '');
+    const tag = t => '<b class="' + (t <= 30 ? 'bad' : t <= 90 ? 'warn' : 'ok') + '">' +
+      (t >= 0 ? '还剩 ' + t + ' 天' : '已过 ' + (-t) + ' 天') + '</b>';
+    el.innerHTML = '<div class="dl-hd">时效倒计时 <i>按航班日期 ' + esc(fmt(d0)) + ' 起算</i></div>' +
+      '<div class="dl-row"><span>12326 投诉受理</span><em>' + fmt(d12326) + '</em>' + tag(n1) + '</div>' +
+      '<div class="dl-row"><span>向法院起诉（民事诉讼）</span><em>' + fmt(dLaw) + '</em>' + tag(n3) + '</div>' +
+      '<div class="dl-note">时效可能因中断（书面投诉、对方承诺）重新计算，以律师意见为准。</div>';
+    return el;
   }
 
   function levelName(tag) {
@@ -705,6 +783,7 @@
       step(th, '完成 · ' + raw.length + ' 字 · ' + dur + ' s', 'ok');
       renderCites(raw);
       appendRisk(a, raw);
+      evidenceBlock(a, raw, fact);
       a.appendChild(metaBlock(Number(dur)));
       a.appendChild(followChips());
       cur.messages.push({ role: 'assistant', content: raw, fact: fact || null });
@@ -732,7 +811,8 @@
   function metaBlock(dur) {
     const d = document.createElement('div');
     d.className = 'meta';
-    d.innerHTML = '<b>耗时 ' + dur + ' s</b> · 模型 ' + esc(cfg.model || '') + ' · 输出未做改写 · 仅本地保存';
+    d.innerHTML = (dur > 0 ? '<b>耗时 ' + dur + ' s</b> · ' : '<b>历史记录</b> · ') +
+      '模型 ' + esc(cfg.model || '') + ' · 输出未做改写 · 仅本地保存';
     return d;
   }
 
@@ -767,7 +847,8 @@
   function renderSessions() {
     const box = $('sessList');
     const kw = ($('navFilter').value || '').trim();
-    const list = sessions.filter(s => !kw || s.title.includes(kw));
+    const list = sessions.filter(s => !kw || s.title.includes(kw))
+      .sort((a, b) => (Number(b.ts) || 0) - (Number(a.ts) || 0));
     if (!list.length) { box.innerHTML = '<div class="nav-empty">' + (kw ? '没找到相关对话' : '还没有对话') + '</div>'; return; }
     const today = new Date(); today.setHours(0, 0, 0, 0);
     let lastGroup = '';
@@ -804,6 +885,7 @@
         const a = addAnswer();
         renderStream(a, m.content);
         appendRisk(a, m.content);
+        evidenceBlock(a, m.content, m.fact || null);
         a.appendChild(metaBlock(0));
       }
     });
