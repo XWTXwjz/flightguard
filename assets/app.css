@@ -1108,3 +1108,18 @@ table.mdt tr:last-child td{border-bottom:none}
 table.mdt td:first-child{color:#1F2433;font-weight:600;white-space:nowrap}
 table.mdt .cite{white-space:normal}
 @media(max-width:760px){table.mdt{min-width:360px;font-size:11.5px}}
+
+/* 手机端：表格转卡片 */
+@media(max-width:760px){
+  .mdt-wrap{border:none;overflow:visible;margin:8px 0 2px}
+  table.mdt{min-width:0;font-size:11.8px;display:block}
+  table.mdt thead{display:none}
+  table.mdt tbody{display:block}
+  table.mdt tr{display:block;border:1px solid #E7EAF3;border-radius:11px;margin-bottom:8px;
+    padding:4px 0 6px;background:#fff}
+  table.mdt td{display:block;border:none;padding:3px 12px;line-height:1.65}
+  table.mdt td:first-child{font-weight:650;color:#1B2559;padding-top:7px}
+  table.mdt td[data-label]::before{content:attr(data-label) "：";color:#9AA0B4;font-size:10px;
+    margin-right:2px;font-weight:400}
+  table.mdt td:first-child[data-label]::before{content:none}
+}
