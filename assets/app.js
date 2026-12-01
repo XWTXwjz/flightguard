@@ -37,15 +37,35 @@
     return h;
   }
 
+  function splitRow(l) {
+    return l.replace(/^\|/, '').replace(/\|\s*$/, '').split('|').map(c => c.trim());
+  }
+
+  function mdTable(rows) {
+    // rows: 原始行数组，首行表头，第二行可能是分隔线
+    if (rows.length < 2) return rows.map(r => '<p>' + mdInline(r) + '</p>').join('');
+    const head = splitRow(rows[0]);
+    const body = rows.slice(/^\|?\s*:?-{2,}/.test(rows[1]) ? 2 : 1).map(splitRow);
+    const th = head.map(c => '<th>' + mdInline(c) + '</th>').join('');
+    const tr = body.map(r => '<tr>' + r.map(c => '<td>' + mdInline(c) + '</td>').join('') + '</tr>').join('');
+    return '<div class="mdt-wrap"><table class="mdt"><thead><tr>' + th + '</tr></thead><tbody>' + tr + '</tbody></table></div>';
+  }
+
   function mdBlock(text) {
     const lines = text.split('\n');
     const out = [];
-    let list = null;
-    const flush = () => { if (list) { out.push('<ul>' + list.map(li => '<li>' + li + '</li>').join('') + '</ul>'); list = null; } };
+    let list = null, table = null;
+    const flush = () => {
+      if (list) { out.push('<ul>' + list.map(li => '<li>' + li + '</li>').join('') + '</ul>'); list = null; }
+      if (table) { out.push(mdTable(table)); table = null; }
+    };
     for (const raw of lines) {
       const l = raw.trim();
       if (!l) { flush(); continue; }
-      if (/^##\s+/.test(l)) { flush(); continue; }
+      if (/^\|/.test(l)) { if (list) { flush(); } if (!table) table = []; table.push(l); continue; }
+      if (table) flush();
+      if (/^#{1,6}\s+/.test(l)) { flush(); continue; }
+      if (/^-{3,}$/.test(l) || /^\*{3,}$/.test(l)) { flush(); continue; }
       if (/^[-*•]\s+/.test(l)) {
         if (!list) list = [];
         list.push(mdInline(l.replace(/^[-*•]\s+/, '')));
@@ -376,7 +396,7 @@
       host.className = 'stream-body';
       a.appendChild(host);
     }
-    host.innerHTML = (pre.trim() ? '<div class="sec fade"><div class="bd">' + mdBlock(pre) + '</div></div>' : '') +
+    host.innerHTML = (pre.trim() ? '<div class="lead fade">' + mdBlock(pre) + '</div>' : '') +
       secs.map(s => '<div class="sec fade"><div class="sec-hd"><span class="sec-no">§</span><h3>' + esc(s.title) + '</h3></div>' +
         '<div class="bd">' + mdBlock(s.body) + '</div></div>').join('');
     scrollBottom();
@@ -465,7 +485,7 @@
         (hit ? '<div class="cd-bd">' + esc(hit.t.replace(/^第[一二三四五六七八九十百零〇0-9]+条\s*/, '')) + '</div>'
              : '<div class="cd-bd" style="color:#A6ABBB">条文库未收录该条，按模型引用处理，建议到官方渠道核对原文。</div>') +
         '<div class="cite-meta"><span class="badge ' + c.tag + '">' + esc(levelName(c.tag)) + '</span>' +
-        '<span class="badge ' + (/可核/.test(c.lv) ? 'vf-ok' : /无来源|未收录/.test(c.lv) ? 'vf-none' : 'vf-wait') + '">核验 ' + esc(c.lv) + '</span>' +
+        '<span class="badge ' + (/无来源|未收录/.test(c.lv) ? 'vf-none' : /待核|存疑|无依据/.test(c.lv) ? 'vf-wait' : 'vf-ok') + '">核验 ' + esc(c.lv) + '</span>' +
         '<span class="cd-more">原文 →</span></div>' +
         '</div>';
     }).join('');
@@ -566,10 +586,17 @@
   }
 
   function evidenceBlock(a, raw, fact) {
-    const lines = (raw || '').split('\n')
-      .map(l => l.replace(/^[#\-*\s>]+/, '').trim())
-      .filter(l => l.length > 10 && /缺失|存疑|待核|矛盾|无来源|证据不足|难以证明|无法认定/.test(l));
-    const uniq = [...new Set(lines)];
+    const sec = (raw || '').match(/##\s*[二2][、.]?[^\n]*\n([\s\S]*?)(?=\n##\s|$)/);
+    let lines = [];
+    if (sec) {
+      lines = sec[1].split('\n').map(l => l.replace(/^[-*•]\s*/, '').replace(/^\d+[.、)）]\s*/, '').trim())
+        .filter(l => l.length > 8 && !/^（|^>/.test(l));
+    }
+    if (!lines.length) {
+      lines = (raw || '').split('\n').map(l => l.replace(/^[#\-*\s>]+/, '').trim())
+        .filter(l => l.length > 10 && !/[《》〔〕]/.test(l) && /缺失|存疑|矛盾|无凭证|没留|无记录/.test(l));
+    }
+    const uniq = [...new Set(lines)].slice(0, 6);
     if (!uniq.length) return null;
 
     const key = 'fg_todo_' + ((cur && cur.id) || 'tmp');
@@ -578,8 +605,8 @@
 
     const box = document.createElement('div');
     box.className = 'todobox';
-    box.innerHTML = '<div class="td-hd"><span>证据待办</span><em>' +
-      uniq.filter((_, i) => !done[i]).length + ' / ' + uniq.length + ' 待办</em></div>' +
+    box.innerHTML = '<div class="td-hd"><span>按这个清单准备</span><em>' +
+      uniq.filter((_, i) => !done[i]).length + ' / ' + uniq.length + ' 项</em></div>' +
       '<div class="td-bd">' + uniq.map((l, i) =>
         '<label class="td-item' + (done[i] ? ' done' : '') + '"><input type="checkbox" data-i="' + i + '"' +
         (done[i] ? ' checked' : '') + '><span class="td-t">' + esc(plain(l).slice(0, 96)) + (plain(l).length > 96 ? '…' : '') + '</span>' +
@@ -591,7 +618,7 @@
       done[i] = e.target.checked;
       localStorage.setItem(key, JSON.stringify(done));
       e.target.closest('.td-item').classList.toggle('done', e.target.checked);
-      box.querySelector('.td-hd em').textContent = uniq.filter((_, k) => !done[k]).length + ' / ' + uniq.length + ' 待办';
+      box.querySelector('.td-hd em').textContent = uniq.filter((_, k) => !done[k]).length + ' / ' + uniq.length + ' 项';
     });
     a.appendChild(box);
 
