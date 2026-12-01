@@ -47,7 +47,8 @@
     const head = splitRow(rows[0]);
     const body = rows.slice(/^\|?\s*:?-{2,}/.test(rows[1]) ? 2 : 1).map(splitRow);
     const th = head.map(c => '<th>' + mdInline(c) + '</th>').join('');
-    const tr = body.map(r => '<tr>' + r.map(c => '<td>' + mdInline(c) + '</td>').join('') + '</tr>').join('');
+    const tr = body.map(r => '<tr>' + r.map((c, i) =>
+      '<td data-label="' + esc(plain(head[i] || '')) + '">' + mdInline(c) + '</td>').join('') + '</tr>').join('');
     return '<div class="mdt-wrap"><table class="mdt"><thead><tr>' + th + '</tr></thead><tbody>' + tr + '</tbody></table></div>';
   }
 
