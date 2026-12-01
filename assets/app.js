@@ -707,7 +707,7 @@
       appendRisk(a, raw);
       a.appendChild(metaBlock(Number(dur)));
       a.appendChild(followChips());
-      cur.messages.push({ role: 'assistant', content: raw });
+      cur.messages.push({ role: 'assistant', content: raw, fact: fact || null });
       cur.ts = Date.now();
       saveSessions();
       renderSessions();
@@ -800,6 +800,7 @@
     s.messages.forEach(m => {
       if (m.role === 'user') addUser(m.content, []);
       else {
+        if (m.fact) $('msgs').appendChild(factBlock(m.fact));
         const a = addAnswer();
         renderStream(a, m.content);
         appendRisk(a, m.content);
