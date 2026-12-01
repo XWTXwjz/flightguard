@@ -1086,12 +1086,55 @@
 
   /* ---------------- 导出 / 投诉材料 ---------------- */
   function exportMd() {
-    const body = ($('msgs').innerText || '').trim();
-    if (!body) { alert('还没有内容可导出'); return; }
+    if (!cur || !cur.messages.length) { toast('还没有内容可导出'); return; }
     const d = new Date();
-    const md = ['# 航驿 FlightGuard · 对话记录', '',
+    const f = formVals();
+    const meta = [];
+    if (f.flight) meta.push('航班 ' + f.flight);
+    if (f.date) meta.push('日期 ' + f.date);
+    if (f.cabin) meta.push(f.cabin);
+    const factEl = document.querySelector('.factcard');
+    const lines = ['# 航驿 FlightGuard · 对话记录', '',
       '- 导出时间：' + d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()),
-      '- 说明：内容为模型输出原文，未做改写；依据条号建议自行核对。', '', '---', '', body].join('\n');
+      meta.length ? '- ' + meta.join(' ｜ ') : '- （未填航班信息）',
+      '- 说明：内容为模型输出原文，未做改写；条文与金额建议自行核对。', ''];
+
+    if (factEl) {
+      lines.push('## 航班事实卡', '');
+      factEl.innerText.split('\n').filter(Boolean).forEach(l => lines.push('> ' + l));
+      lines.push('');
+    }
+
+    lines.push('---', '');
+    cur.messages.forEach(m => {
+      if (m.role === 'user') lines.push('### 我问', '', m.content, '');
+      else lines.push('### 裁决', '', m.content, '');
+    });
+
+    const todos = [...document.querySelectorAll('.td-item')];
+    if (todos.length) {
+      lines.push('', '---', '', '## 证据待办', '');
+      todos.forEach(el => {
+        const on = el.querySelector('input')?.checked;
+        const t = el.querySelector('.td-t')?.innerText || '';
+        const h = el.querySelector('.td-h')?.innerText || '';
+        lines.push('- [' + (on ? 'x' : ' ') + '] ' + t + (h ? '\n  - 怎么拿：' + h : ''));
+      });
+    }
+
+    const dl = document.querySelector('.deadline');
+    if (dl) {
+      lines.push('', '## 时效', '');
+      [...dl.querySelectorAll('.dl-row')].forEach(r => {
+        const sp = r.querySelector('span')?.innerText || '';
+        const em = r.querySelector('em')?.innerText || '';
+        const b = r.querySelector('b')?.innerText || '';
+        lines.push('- ' + sp + '：' + em + '（' + b + '）');
+      });
+    }
+
+    lines.push('', '---', '', '本记录由航驿 FlightGuard 生成，不构成法律意见。');
+    const md = lines.join('\n');
     const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
