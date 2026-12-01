@@ -1054,3 +1054,37 @@ body{
 .fc-status{font-size:11.6px;color:#6B7288;margin-top:4px;line-height:1.6}
 .fc-status b{font-weight:650}
 .fc-status b.ok{color:#0E7F4E}.fc-status b.warn{color:#A9660C}.fc-status b.bad{color:#C0392B}
+
+/* 证据待办 */
+.todobox{border:1px solid #DCE7DE;background:#F8FCF9;border-radius:13px;overflow:hidden;margin-top:6px}
+.td-hd{display:flex;align-items:center;gap:8px;padding:9px 14px;border-bottom:1px dashed #E2EEE4}
+.td-hd span{font-size:11.5px;font-weight:650;color:#1F5B3C;letter-spacing:.02em}
+.td-hd em{margin-left:auto;font-style:normal;font-size:10px;color:#7FA08C;background:#EAF4EC;
+  border-radius:999px;padding:2px 8px}
+.td-bd{padding:6px 12px 10px}
+.td-item{display:grid;grid-template-columns:16px 1fr;gap:2px 8px;align-items:start;
+  padding:7px 2px;border-bottom:1px dotted #EAF1EB;cursor:pointer}
+.td-item:last-child{border-bottom:none}
+.td-item input{margin:3px 0 0;accent-color:#0E7F4E;width:13px;height:13px}
+.td-t{font-size:12px;line-height:1.6;color:#2F3A33}
+.td-h{grid-column:2;font-style:normal;font-size:10.5px;line-height:1.55;color:#8FA394;margin-top:1px}
+.td-item.done .td-t{text-decoration:line-through;color:#A6B5AB}
+.td-item.done .td-h{opacity:.55}
+
+/* 时效倒计时 */
+.deadline{border:1px solid #E7E9F2;background:#fff;border-radius:13px;padding:10px 14px 11px;margin-top:6px}
+.deadline.urgent{border-color:#F3D3CC;background:#FFFBF9}
+.dl-hd{font-size:11.5px;font-weight:650;color:#2A2F3D;margin-bottom:7px}
+.dl-hd i{font-style:normal;font-weight:400;font-size:10px;color:#A6ABBB;margin-left:6px}
+.dl-row{display:flex;align-items:center;gap:8px;font-size:11.5px;color:#5A6072;padding:3px 0}
+.dl-row span{flex:none;min-width:132px}
+.dl-row em{font-style:normal;color:#8A90A2;font-size:11px;font-variant-numeric:tabular-nums}
+.dl-row b{margin-left:auto;font-weight:600;font-size:11px;border-radius:999px;padding:2px 8px}
+.dl-row b.ok{color:#0E7F4E;background:#EAF6EF}
+.dl-row b.warn{color:#A9660C;background:#FEF3E4}
+.dl-row b.bad{color:#C0392B;background:#FDECEA}
+.dl-note{font-size:10px;color:#B0B5C4;margin-top:6px;line-height:1.55}
+@media(max-width:760px){
+  .dl-row span{min-width:0;flex:1}
+  .dl-row em{display:none}
+}
