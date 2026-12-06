@@ -517,8 +517,10 @@
         (hit ? '<span class="match">库内原文</span>' : '') + '</div>' +
         (hit ? '<div class="cd-bd">' + esc(hit.t.replace(/^第[一二三四五六七八九十百零〇0-9]+条\s*/, '')) + '</div>'
              : '<div class="cd-bd" style="color:#A6ABBB">条文库未收录该条，按模型引用处理，建议到官方渠道核对原文。</div>') +
+        // 库里有原文就是"已核验"，不要因为模型没写标记就降级成"待核验"
         '<div class="cite-meta"><span class="badge ' + c.tag + '">' + esc(levelName(c.tag)) + '</span>' +
-        '<span class="badge ' + (/无来源|未收录/.test(c.lv) ? 'vf-none' : /待核|存疑|无依据/.test(c.lv) ? 'vf-wait' : 'vf-ok') + '">核验 ' + esc(c.lv) + '</span>' +
+        '<span class="badge ' + (hit ? 'vf-ok' : (/无来源|未收录/.test(c.lv) ? 'vf-none' : 'vf-wait')) + '">' +
+        (hit ? '已核验' : esc(c.lv)) + '</span>' +
         '<span class="cd-more">原文 →</span></div>' +
         '</div>';
     }).join('');
@@ -818,11 +820,15 @@
         const sj = await sub.json();
         if (!sj.jobId) throw new Error(sj.error || '提交失败');
         let last = '';
-        for (let i = 0; i < 240; i++) {
+        let shown = '';
+        for (let i = 0; i < 300; i++) {
           await new Promise(r => setTimeout(r, 1200));
           const jr = await fetch('api/job/' + sj.jobId, { cache: 'no-store' });
           const jj = await jr.json();
           if (jj.error) throw new Error(jj.error);
+          // 阶段反馈：让用户看到在动，不是卡死
+          const tag = (jj.stage || '分析中') + ' · 已等待 ' + (jj.elapsed || i + 1) + ' s';
+          if (tag !== shown) { shown = tag; step(th, '<span class="slow">' + esc(tag) + '</span>'); }
           if (jj.text && jj.text.length > last.length) {
             if (first) { first = false; finishThink(th); step(th, '开始输出…'); }
             last = jj.text; raw = jj.text; renderStream(a, raw);
