@@ -303,20 +303,46 @@
     '退票': ['退票', '手续费', '票价', '客票'],
     '备降': ['备降', '安置', '滞留'],
     '拒载': ['拒载', '健康', '安全'],
+    '国际': ['国际', '公约', '特别提款权', 'SDR'],
+    '残疾': ['残疾', '轮椅', '无障碍', '拒绝运输'],
+    '摔倒': ['人身', '伤害', '伤亡', '赔偿责任'],
+    '受伤': ['人身', '伤害', '伤残', '赔偿'],
+    '拖延': ['投诉', '处理', '答复', '期限'],
   };
+
+  // 命中这些词时，优先召回对应法规
+  const DOC_PRIORITY = [
+    { re: /国际|公约|境外|外国|纽约|东京|巴黎|伦敦|首尔|曼谷|SDR|特别提款权/, docs: ['蒙特利尔公约', '民航法'] },
+    { re: /轮椅|残疾|无障碍|盲人|担架|导盲犬/, docs: ['残疾人航空运输办法'] },
+    { re: /超售|拒载|食宿|补偿|延误|取消|备降/, docs: ['航班正常规定', '旅客服务规定'] },
+    { re: /行李|托运|破损|丢失/, docs: ['国内运输规则', '赔偿限额规定'] },
+    { re: /退票|退款|手续费|特价/, docs: ['旅客服务规定', '消保条例'] },
+    { re: /投诉|12326|不理|拖/, docs: ['旅客服务规定', '消保法'] },
+  ];
 
   function retrieve(q, n = 8) {
     if (!KB) return [];
     const g = grams(q);
     const sceneWords = [];
     Object.keys(SCENE_HINT).forEach(k => { if (q.includes(k)) sceneWords.push(...SCENE_HINT[k]); });
+    // 按问题类型给对应法规加权
+    const boost = new Set();
+    DOC_PRIORITY.forEach(r => { if (r.re.test(q)) r.docs.forEach(d => boost.add(d)); });
+    // 国际运输：国内规则和限额规定不适用，直接排除
+    const isIntl = /国际|公约|境外|外国|纽约|东京|巴黎|伦敦|首尔|曼谷|新加坡|迪拜/.test(q);
+    const DOMESTIC_ONLY = ['国内运输规则', '赔偿限额规定'];
+    const isInjury = /摔倒|受伤|呕吐|脑震荡|骨折|伤情|流血|送医/.test(q);
     const scored = [];
     for (let i = 0; i < KB.items.length; i++) {
       const it = KB.items[i];
       const t = it.t;
+      const docShort = (KB.docs[it.d] || {}).short || '';
       let s = 0;
       g.forEach(x => { if (t.includes(x)) s += 1; });
       sceneWords.forEach(x => { if (t.includes(x)) s += 0.6; });
+      if (boost.has(docShort)) s += 4.5;      // 场景对应法规加成（要压过通用词面命中）
+      if (isIntl && DOMESTIC_ONLY.includes(docShort)) s *= 0.15;
+      if (isInjury && docShort === '残疾人航空运输办法' && !/残疾|轮椅|无障碍/.test(q)) s *= 0.2;
       if (s === 0) continue;
       s = s / Math.sqrt(t.length / 40 + 1);
       scored.push([s, i]);
