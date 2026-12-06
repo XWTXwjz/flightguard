@@ -199,7 +199,13 @@
       if (r.ok) {
         const j = await r.json();
         if (j && j.ok !== false) {
-          cfg = { provider: 'proxy', proxy: 'api/chat', model: j.model || 'flightguard', key: '', base: '' };
+          const hw = !!(j.huawei && j.huawei.configured);
+          cfg = {
+            provider: 'proxy',
+            proxy: hw ? 'api/agent' : 'api/chat',
+            model: hw ? '华为云 AgentArts' : (j.model || 'flightguard'),
+            key: '', base: '', hw,
+          };
           saveCfg(); closeDrawer('drawer'); return true;
         }
       }
@@ -766,6 +772,7 @@
 
     const a = addAnswer();
     let raw = '';
+    let first = true;
     const t0 = Date.now();
     try {
       const messages = [{ role: 'system', content: buildSystem(hits, fact) }].concat(
@@ -773,8 +780,41 @@
       const url = cfg.provider === 'proxy' ? cfg.proxy : (cfg.base || PROVIDERS[cfg.provider].url);
       const headers = { 'Content-Type': 'application/json' };
       if (cfg.provider !== 'proxy') headers.Authorization = 'Bearer ' + cfg.key;
-      const body = { model: cfg.model || PROVIDERS[cfg.provider]?.model, messages, stream: true, temperature: 0.35 };
+      // 云端通道只发 query，本地通道发完整对话
+      const body = cfg.hw
+        ? { query: q, sessionId: 'fg' + String(cur.id || Date.now()).replace(/[^0-9]/g, '') }
+        : { model: cfg.model || PROVIDERS[cfg.provider]?.model, messages, stream: true, temperature: 0.35 };
 
+      if (window.__frames) window.__frames.push('URL:' + url + ' BODY:' + JSON.stringify(body).slice(0, 80));
+      // 云端通道：提交任务 + 轮询，避开代理对长连接的 60s 切断
+      if (cfg.hw) {
+        const sub = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body) });
+        const sj = await sub.json();
+        if (!sj.jobId) throw new Error(sj.error || '提交失败');
+        let last = '';
+        for (let i = 0; i < 240; i++) {
+          await new Promise(r => setTimeout(r, 1200));
+          const jr = await fetch('api/job/' + sj.jobId, { cache: 'no-store' });
+          const jj = await jr.json();
+          if (jj.error) throw new Error(jj.error);
+          if (jj.text && jj.text.length > last.length) {
+            if (first) { first = false; finishThink(th); step(th, '开始输出…'); }
+            last = jj.text; raw = jj.text; renderStream(a, raw);
+          }
+          if (jj.done) break;
+        }
+        if (!raw.trim()) throw new Error('云端没有返回内容');
+        finishThink(th);
+        const dur0 = ((Date.now() - t0) / 1000).toFixed(1);
+        step(th, '完成 · ' + raw.length + ' 字 · ' + dur0 + ' s', 'ok');
+        renderCites(raw); appendRisk(a, raw); evidenceBlock(a, raw, fact);
+        a.appendChild(metaBlock(Number(dur0)));
+        a.appendChild(followChips());
+        cur.messages.push({ role: 'assistant', content: raw, fact: fact || null });
+        saveSessions();
+        busy = false; $('sendBtn').disabled = false;
+        return;
+      }
       const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body) });
       if (!res.ok || !res.body) {
         const err = await res.text().catch(() => '');
@@ -783,7 +823,6 @@
       const reader = res.body.getReader();
       const dec = new TextDecoder();
       let buf = '';
-      let first = true;
       for (;;) {
         const { value, done } = await reader.read();
         if (done) break;
@@ -796,7 +835,15 @@
           const payload = line.slice(5).trim();
           if (payload === '[DONE]') continue;
           let j;
-          try { j = JSON.parse(payload); } catch (e) { continue; }
+          try { j = JSON.parse(payload); } catch (e) { if (window.__frames) window.__frames.push('bad:' + payload.slice(0, 40)); continue; }
+          if (window.__frames) window.__frames.push(j.type || 'openai');
+          if (j.type === 'error') throw new Error(j.message || '云端返回错误');
+          if (j.type === 'delta' && j.text) {
+            if (first) { first = false; finishThink(th); step(th, '开始输出…'); }
+            raw += j.text; renderStream(a, raw);
+            continue;
+          }
+          if (j.type === 'done') continue;
           const delta = j.choices && j.choices[0] && (j.choices[0].delta || {});
           const piece = delta.content || '';
           if (!piece) continue;
@@ -1278,7 +1325,8 @@
     try {
       PROMPT = await (await fetch('data/prompt.md')).text();
     } catch (e) { PROMPT = '你是航驿 FlightGuard 裁决庭，负责不正常航班处置纠纷的事实认定与裁决。'; }
-    if (!ready(cfg)) await autoDetect();
+    // 同源后端可用时，永远以后端实际情况为准（避免旧配置把云端通道顶掉）
+    if (!ready(cfg) || (cfg && cfg.provider === 'proxy')) await autoDetect();
     try { await loadKB(); } catch (e) { }
     $('citeBox').innerHTML = emptyCite('还没有可核验的依据', '提问后，这里列出回答引用的条文、层级与核验状态。');
     welcome();
