@@ -4,3 +4,8 @@ node_modules/
 *.log
 fg*.png
 v*.png
+
+# 密钥不入库
+.env
+.env.*
+!.env.example
