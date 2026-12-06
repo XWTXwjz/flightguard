@@ -1123,3 +1123,9 @@ table.mdt .cite{white-space:normal}
     margin-right:2px;font-weight:400}
   table.mdt td:first-child[data-label]::before{content:none}
 }
+
+/* 慢速阶段提示 */
+.think .slow{color:#8A6D3B;background:#FEF7E8;border-radius:5px;padding:1px 6px;font-size:10.5px}
+.think .slow::before{content:"";display:inline-block;width:5px;height:5px;border-radius:50%;
+  background:#E0A63C;margin-right:5px;vertical-align:middle;animation:slowpulse 1.4s infinite}
+@keyframes slowpulse{0%,100%{opacity:.35}50%{opacity:1}}
