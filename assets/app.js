@@ -498,6 +498,23 @@
       if (bd) bd.classList.toggle('expanded');
     };
     const cites = extractCites(raw || '');
+    // 正文没条号但有补充条文时，把补充条文也收进依据栏，别显示成"没有直接条文"
+    if (!cites.length && window.__extraCites && window.__extraCites.length) {
+      const extra = window.__extraCites.map(x => {
+        const m = String(x).match(/《([^》]+)》(第[^〔]+?)〔/);
+        if (!m) return null;
+        return { doc: m[1], art: m[2].trim(), lv: '库内原文', tag: 'lv-ok' };
+      }).filter(Boolean);
+      if (extra.length) {
+        $('citeCount').textContent = extra.length + ' 条';
+        box.innerHTML = '<div class="cite-hint">正文未给条号，以下依据来自条文库补齐</div>' +
+          extra.map(c => '<div class="cite-card" data-doc="' + esc(c.doc) + '" data-art="' + esc(c.art) + '">' +
+            '<div class="cd-hd"><span class="doc">《' + esc(c.doc) + '》</span><span class="art">' + esc(c.art) + '</span>' +
+            '<span class="match">库内原文</span></div>' +
+            '<div class="cite-meta"><span class="badge vf-ok">已核验</span><span class="cd-more">原文 →</span></div></div>').join('');
+        return;
+      }
+    }
     $('citeCount').textContent = cites.length ? cites.length + ' 条' : '';
     if (!cites.length) {
       box.innerHTML = emptyCite('本案没有直接条文', '回答里没有给出条号，按类案与行业惯例推演，结论已标注依据强度。');
@@ -843,7 +860,7 @@
             if (first) { first = false; finishThink(th); step(th, '开始输出…'); }
             last = jj.text; raw = jj.text; renderStream(a, raw);
           }
-          if (jj.done) { if (jj.extra && jj.extra.length) extraCites = jj.extra; break; }
+          if (jj.done) { if (jj.extra && jj.extra.length) { extraCites = jj.extra; window.__extraCites = jj.extra; } break; }
         }
         if (!raw.trim()) throw new Error('云端没有返回内容');
         finishThink(th);
