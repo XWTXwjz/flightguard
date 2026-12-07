@@ -1129,3 +1129,151 @@ table.mdt .cite{white-space:normal}
 .think .slow::before{content:"";display:inline-block;width:5px;height:5px;border-radius:50%;
   background:#E0A63C;margin-right:5px;vertical-align:middle;animation:slowpulse 1.4s infinite}
 @keyframes slowpulse{0%,100%{opacity:.35}50%{opacity:1}}
+
+/* 补充条文索引 */
+.extra-cites{margin-top:12px;border:1px solid #E3E7F2;border-radius:10px;background:#FBFCFE;padding:9px 12px}
+.ec-hd{font-size:11px;font-weight:650;color:#5A6078;margin-bottom:6px;display:flex;align-items:center;gap:8px}
+.ec-hd .ec-note{font-weight:400;color:#9AA0B4;font-size:10px}
+.ec-item{font-size:11.5px;line-height:1.85;color:#3C4257;padding-left:9px;position:relative}
+.ec-item::before{content:"";position:absolute;left:0;top:8px;width:3px;height:3px;border-radius:50%;background:#C3C9DA}
+.ec-item b{color:#1B2559}
+
+/* ============ 移动端适配（<=640px） ============ */
+@media(max-width:640px){
+  /* 主栅格：单列，锁定视口高度，滚动交给中间栏 */
+  html,body{height:100%;max-height:100%;overflow:hidden;overscroll-behavior:none}
+  /* 高度自适应：顶栏高度不定，用 flex 撑满而不是写死 calc */
+  .app{grid-template-columns:1fr!important;grid-template-rows:auto 1fr;height:100%!important;max-height:100%!important;overflow:hidden;padding:0}
+  .col-left,.col-right{display:none}
+  /* 中间栏：整栏滚动（消息 + 表单一起），避免表单盖住内容 */
+  .col-mid{border-left:0;border-right:0;min-width:0;overflow-y:auto;overflow-x:hidden;height:100%;min-height:0;-webkit-overflow-scrolling:touch}
+  .col-mid .msgs{overflow:visible;flex:0 0 auto}
+  .col-mid .composer{position:static;flex:0 0 auto;border-radius:12px;border:1px solid var(--line);margin:8px 12px 14px}
+
+  /* 顶栏压缩 */
+  .top{padding:8px 12px;gap:8px;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;flex:0 0 auto}
+  .top::-webkit-scrollbar{display:none}
+  .top .brand{gap:8px;flex:0 0 auto}
+  .top .brand b{font-size:13px}
+  .top .brand .sub{display:none}
+  .top .acts{gap:6px;flex:0 0 auto}
+  .top .acts .btn,.top .acts button{padding:5px 9px;font-size:11px;white-space:nowrap}
+
+  /* 消息区：增加底部安全留白，避免输入框压住内容 */
+  .msgs{padding:12px 12px 20px}
+  .chat-hd{padding:7px 12px}
+  .chat-hd .ttl{font-size:12px}
+
+  /* 欢迎区 */
+  .hero{padding:22px 12px 14px}
+  .hero h1{font-size:19px;line-height:1.35;letter-spacing:-.01em}
+  .hero p{font-size:12px;line-height:1.7;margin-top:8px}
+  .hero .pill-row{gap:6px;margin-top:12px}
+  .hero .pill-row span{font-size:10px;padding:3px 8px}
+
+  /* 三格数据：保持一行但缩小 */
+  .stats{gap:6px;margin-top:14px}
+  .stats .st{padding:8px 9px;border-radius:8px}
+  .stats .st b{font-size:17px}
+  .stats .st i{font-size:9.5px;line-height:1.35}
+
+  /* 分支卡片：两列，文字不截断 */
+  .branch-grid{grid-template-columns:1fr 1fr!important;gap:7px}
+  .bcard{padding:9px 10px;border-radius:9px;min-width:0}
+  .bcard .nm{font-size:12.5px;margin:2px 0 2px;white-space:normal;overflow:visible}
+  .bcard .ds{
+    font-size:10.8px;line-height:1.5;
+    display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+    word-break:break-word;
+  }
+  .bcard .code{font-size:9px}
+
+  /* 表单：单列，输入框足够大 */
+  .composer{padding:10px 12px 14px;border-radius:12px}
+  .composer .f-grid{grid-template-columns:1fr 1fr!important;gap:7px}
+  .fld.full{grid-column:1/-1}
+  .fld input,.fld select,.fld textarea{font-size:13px;padding:9px 10px;border-radius:8px}
+  .fld label{font-size:10px;margin-bottom:3px}
+  .composer .send-btn{width:42px;height:42px;border-radius:11px;flex:0 0 42px}
+  .composer .ta-row{gap:7px}
+  .composer .hint{font-size:9.5px;line-height:1.5}
+
+  /* 消息气泡 */
+  .msg{padding:0 0 14px}
+  .msg .bubble{font-size:13px;line-height:1.75}
+  .msg .meta{font-size:10px;flex-wrap:wrap;gap:4px 8px}
+
+  /* 依据卡 */
+  .cite-card{padding:9px 10px;border-radius:9px}
+  .cite-card .cd-bd{font-size:11.5px;line-height:1.7}
+  .extra-cites{padding:8px 10px;border-radius:9px}
+  .ec-item{font-size:11px;line-height:1.75}
+
+  /* 悬浮操作 */
+  .toast{left:12px;right:12px;bottom:auto;top:60px;transform:none;max-width:none;text-align:center}
+}
+
+/* 超小屏（<=380px） */
+@media(max-width:380px){
+  .branch-grid{grid-template-columns:1fr!important}
+  .hero h1{font-size:17.5px}
+  .stats{grid-template-columns:1fr 1fr!important}
+  .stats .st:nth-child(3){grid-column:1/-1}
+}
+
+/* 移动端安全区（iPhone 刘海/底部小横条） */
+@supports(padding:max(0px)){
+  @media(max-width:640px){
+    .composer{padding-bottom:max(14px,env(safe-area-inset-bottom))}
+    .msgs{padding-bottom:max(20px,calc(env(safe-area-inset-bottom) + 8px))}
+  }
+}
+
+/* 触控优化：移动端最小点按区域 40px */
+@media(hover:none){
+  .bcard,.top .acts button,.composer .send-btn{min-height:40px}
+  .bcard:active{background:#EEF2F8}
+  .chip-item:active{background:#EEF2F8}
+}
+
+/* ============ 桌面端细节打磨 ============ */
+/* 统一最小可读字号：正文不低于 11px，辅助信息不低于 10px */
+.ec-hd .ec-note{font-size:10px}
+.ce-legend{font-size:10px}
+.cite-hint{font-size:10.5px}
+.bcard .code{letter-spacing:.1em}
+
+/* 卡片悬浮层次：轻微上浮，不用重阴影 */
+.bcard{will-change:transform;transition:border-color .15s,background .15s,transform .12s}
+.bcard:hover{transform:translateY(-1px)}
+
+/* 长文本断行，防止把布局撑破 */
+.msg .bubble,.cd-bd,.ec-item{word-break:break-word;overflow-wrap:anywhere}
+
+/* 表格在窄容器里横向滚动，不撑破 */
+.msg table,.md-table{display:block;overflow-x:auto;max-width:100%}
+
+/* 代码/条号等长串不换行处允许断开 */
+.msg .bubble code{word-break:break-all}
+
+/* 滚动条统一（Webkit） */
+.msgs::-webkit-scrollbar,.col-left::-webkit-scrollbar,.col-right::-webkit-scrollbar{width:9px}
+.msgs::-webkit-scrollbar-thumb,.col-left::-webkit-scrollbar-thumb,.col-right::-webkit-scrollbar-thumb{
+  background:#D8DDEC;border-radius:6px;border:2px solid transparent;background-clip:padding-box}
+.msgs::-webkit-scrollbar-thumb:hover{background:#C2C9DE;background-clip:padding-box}
+.msgs::-webkit-scrollbar-track,.col-left::-webkit-scrollbar-track,.col-right::-webkit-scrollbar-track{background:transparent}
+
+/* 焦点可见性（键盘操作） */
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{
+  outline:2px solid var(--navy);outline-offset:2px}
+
+/* 减少动画偏好 */
+@media(prefers-reduced-motion:reduce){
+  .bcard,.slow::before{transition:none;animation:none}
+}
+
+/* 高对比度模式 */
+@media(prefers-contrast:more){
+  .bcard,.cite-card,.extra-cites{border-color:#8A90A8}
+  .bcard .ds,.cite-card .cd-bd{color:#3C4257}
+}
