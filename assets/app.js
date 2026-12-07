@@ -526,6 +526,15 @@
     }).join('');
   }
 
+  // 服务端补录的条文（正文引用不足 2 条时兜底）
+  function extraCitesBlock(list) {
+    const box = document.createElement('div');
+    box.className = 'extra-cites';
+    box.innerHTML = '<div class="ec-hd">补充条文索引<span class="ec-note">正文引用不足，这几条由条文库自动补齐</span></div>' +
+      list.map(x => '<div class="ec-item">' + mdInline(String(x).replace(/^-\s*/, '')) + '</div>').join('');
+    return box;
+  }
+
   function renderHits(hits) {
     const box = $('citeBox');
     if (!hits || !hits.length) {
@@ -821,6 +830,7 @@
         if (!sj.jobId) throw new Error(sj.error || '提交失败');
         let last = '';
         let shown = '';
+        let extraCites = null;
         for (let i = 0; i < 300; i++) {
           await new Promise(r => setTimeout(r, 1200));
           const jr = await fetch('api/job/' + sj.jobId, { cache: 'no-store' });
@@ -833,13 +843,14 @@
             if (first) { first = false; finishThink(th); step(th, '开始输出…'); }
             last = jj.text; raw = jj.text; renderStream(a, raw);
           }
-          if (jj.done) break;
+          if (jj.done) { if (jj.extra && jj.extra.length) extraCites = jj.extra; break; }
         }
         if (!raw.trim()) throw new Error('云端没有返回内容');
         finishThink(th);
         const dur0 = ((Date.now() - t0) / 1000).toFixed(1);
         step(th, '完成 · ' + raw.length + ' 字 · ' + dur0 + ' s', 'ok');
         renderCites(raw); appendRisk(a, raw); evidenceBlock(a, raw, fact);
+        if (extraCites) a.appendChild(extraCitesBlock(extraCites));
         a.appendChild(metaBlock(Number(dur0)));
         a.appendChild(followChips());
         cur.messages.push({ role: 'assistant', content: raw, fact: fact || null });
